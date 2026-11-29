@@ -1649,8 +1649,12 @@ def port_available(port: int) -> bool:
 def allocate_port(profile: dict[str, Any], paths: Paths = PATHS) -> int:
     low, high = profile.get("resources", {}).get("appPortRange", [PORT_MIN, PORT_MAX])
     reserved: set[int] = set()
-    if paths.deployments.exists():
-        for item in paths.deployments.glob("*/release.json"):
+    roots = [paths.deployments]
+    if paths.deployments == PATHS.deployments or paths.deployments.parent.parent == PATHS.deployments.parent:
+        host_root = PATHS.deployments.parent
+        roots = [PATHS.deployments, *host_root.glob("*/deployments")]
+    for root in roots:
+        for item in root.glob("*/release.json"):
             with contextlib.suppress(OSError, json.JSONDecodeError):
                 value = json.loads(item.read_text(encoding="utf-8")).get("port")
                 if isinstance(value, int):
@@ -2700,6 +2704,7 @@ def verify_release_runtime_identity(
 ) -> dict[str, Any]:
     """Fail unless Docker and release.json identify one exact running release."""
 
+    require_online(release)
     if validated_release_switch_marker(release, profile) is not None:
         raise AdminError("release switch is pending; publishing is refused")
     require_no_pending_storage_rotation(release)
@@ -2761,6 +2766,7 @@ def cmd_deploy(args: argparse.Namespace, paths: Paths = PATHS) -> dict[str, Any]
         validated_network_attachments(slug, profile, paths)
         if release_path(slug, paths).exists():
             pending_release = load_release(slug, profile, paths)
+            require_online(pending_release)
             recover_pending_release_switch(pending_release, profile, paths)
         state = disk_state(paths)
         write_disk_state(state, paths)
@@ -3045,6 +3051,7 @@ def cmd_rotate_app_storage(args: argparse.Namespace, paths: Paths = PATHS) -> di
     with locked(paths):
         profile = load_runtime(paths)
         release = load_release(slug, profile, paths)
+        require_online(release)
         release = recover_pending_release_switch(release, profile, paths)
         if release["storageMode"] != OSS_STORAGE_MODE:
             raise AdminError("storage credential rotation is only available for OSS releases")
@@ -3234,6 +3241,7 @@ def cmd_rollback(args: argparse.Namespace, paths: Paths = PATHS) -> dict[str, An
         profile = load_runtime(paths)
         validated_network_attachments(slug, profile, paths)
         release = load_release(slug, profile, paths)
+        require_online(release)
         release = recover_pending_release_switch(release, profile, paths)
         require_no_pending_storage_rotation(release)
         current = release.get("current")
@@ -3789,6 +3797,7 @@ def cmd_status(args: argparse.Namespace, paths: Paths = PATHS) -> dict[str, Any]
         "recordedStatus": release["status"],
         "containerExists": exists,
         "containerRunning": running,
+        "offline": bool(release.get("developerOffline")),
         "health": "healthy" if healthy else "unhealthy-or-stopped",
         "storageMode": release["storageMode"],
         "current": release.get("current"),
@@ -3808,6 +3817,63 @@ def cmd_verify_release(args: argparse.Namespace, paths: Paths = PATHS) -> dict[s
     if profile.get('platformStorageBinding', {}).get('enabled'):
         protection = backup_enrollment_module().protection_status(profile, slug, identity['commit'], plan_path=paths.runtime.parent / 'backup-online-plan.json')
     return {"ok": True, **identity, 'backupProtection': protection}
+
+
+def require_online(release: dict[str, Any]) -> None:
+    if release.get("developerOffline"):
+        raise AdminError("application is offline; restore the service before publication")
+
+
+def cmd_project_service(args: argparse.Namespace, paths: Paths = PATHS) -> dict[str, Any]:
+    slug = validate_slug(args.application_slug)
+    if not re.fullmatch(r"project-[0-9a-f]{32}", slug):
+        raise AdminError("operation requires a first-published project application")
+    offline = args.command == "offline"
+    with locked(paths):
+        profile = load_runtime(paths)
+        release = load_release(slug, profile, paths)
+        if validated_release_switch_marker(release, profile) is not None:
+            raise AdminError("release switch is pending")
+        if release.get("backupMaintenance"):
+            raise AdminError("backup recovery is pending")
+        require_no_pending_storage_rotation(release)
+        identity = validated_recorded_release_identity(release, profile, required=True)
+        assert identity is not None
+        commit, version_image = identity
+        if commit != args.expected_current_commit:
+            raise AdminError("running release changed since authorization")
+        name = release["containerName"]
+        container = inspect_managed_release_container(name, slug, profile)
+        assert container is not None
+        assert_container_release_identity(container, commit, version_image)
+        record = release_path(slug, paths)
+        if offline:
+            if not release.get("developerOffline"):
+                if not container["running"]:
+                    raise AdminError("application is already stopped outside this project workflow")
+                release["developerOffline"] = {"commit": commit, "recordedAt": utc_now()}
+                atomic_json(record, release)
+            if container["running"]:
+                run(["docker", "stop", name])
+        else:
+            if not container["running"]:
+                if not release.get("developerOffline"):
+                    raise AdminError("no project offline record; refusing to start an independently stopped service")
+                run(["docker", "start", name])
+            try:
+                wait_for_health(release["port"], release["hostname"])
+            except AdminError:
+                if release.get("developerOffline") or not container["running"]:
+                    run(["docker", "stop", name])
+                raise
+            if release.pop("developerOffline", None):
+                atomic_json(record, release)
+        observed = inspect_managed_release_container(name, slug, profile)
+        assert observed is not None
+        assert_container_release_identity(observed, commit, version_image)
+        if observed["running"] == offline:
+            raise AdminError("container did not reach the requested service state")
+        return {"applicationSlug": slug, "sourceCommit": commit, "serviceRunning": observed["running"]}
 
 
 def parser() -> argparse.ArgumentParser:
@@ -3869,6 +3935,11 @@ def parser() -> argparse.ArgumentParser:
     )
     verify_release.add_argument("application_slug")
     verify_release.set_defaults(func=cmd_verify_release)
+    for command in ("offline", "restore-service"):
+        service = sub.add_parser(command, help="stop or resume one verified project release, preserving files and data")
+        service.add_argument("application_slug")
+        service.add_argument("--expected-current-commit", required=True)
+        service.set_defaults(func=cmd_project_service)
     certify = sub.add_parser("certify", help="obtain/reuse a Let's Encrypt certificate via HTTP-01")
     certify.add_argument("application_slug")
     certify.add_argument("--email")
@@ -3912,16 +3983,16 @@ def parser() -> argparse.ArgumentParser:
     return root
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, paths: Paths = PATHS) -> int:
     args = parser().parse_args(argv)
     try:
         if args.command == "disk-check":
-            state = disk_state(PATHS)
+            state = disk_state(paths)
             if args.write_state:
-                write_disk_state(state, PATHS)
+                write_disk_state(state, paths)
             print(json.dumps(state, ensure_ascii=False, sort_keys=True))
             return 0 if args.always_success or state["uploadsAllowed"] else 75
-        result = args.func(args, PATHS)
+        result = args.func(args, paths)
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
         return 0
     except AdminError as exc:
