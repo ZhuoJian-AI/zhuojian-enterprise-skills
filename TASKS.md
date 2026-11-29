@@ -1,5 +1,7 @@
 # 当前任务
 
+- [ ] **BUILDER-SINGLE-SIDEBAR-STABLE-20261130** (@Codex)：通用 Builder 1.1.71，补齐子模块逐项呈现、真实角色与单侧栏验收。按现役第一方稳定入口验证 Codex 和 WorkBuddy 更新。
+
 - [ ] **BUILDER-SIDEBAR-ACCEPTANCE-20261127** (@Codex)：补员工侧栏模块登记和展开验收，验证正式 Skill 分发。
 
 - [ ] **PERSONNEL-SYNC-20261117** (@codex-root)：core63/PR133/main e12bef8b、bundle69/静态60、两账号12路径/CURRENT和Alphabet现役kit63已正式完成；公司1063/65skip+24、Windows1042/86skip、36项HTTPS及默认新装/60升级通过。SaaS源与567项CI已完成，实际baked/API仍待0098成对受保护发布；宿主60原生更新及真实来源启用不冒称完成。见docs/handoff/2026-11-17_personnel-sync.md。
