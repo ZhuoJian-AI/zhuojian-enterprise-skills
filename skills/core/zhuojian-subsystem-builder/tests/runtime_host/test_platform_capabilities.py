@@ -343,8 +343,7 @@ def test_command_has_no_destination_override_and_keeps_existing_commands():
 
 def test_cli_404_exits_nonzero_and_never_prints_secrets(dependencies, capsys):
     dependencies.opener.open.side_effect = HTTPError("https://portal.example.com/", 404, SECRET, {}, io.BytesIO(SECRET.encode()))
-    with mock.patch.object(runtime, "PATHS", dependencies.paths):
-        assert runtime.main(["platform-capabilities"]) == 2
+    assert runtime.main(["platform-capabilities"], paths=dependencies.paths) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "unsupported" in captured.err
@@ -356,8 +355,7 @@ def test_cli_success_prints_only_the_sanitized_response(dependencies, capsys):
     payload = capability_payload()
     payload["diagnostics"] = SECRET
     dependencies.response.read.return_value = json.dumps(payload).encode()
-    with mock.patch.object(runtime, "PATHS", dependencies.paths):
-        assert runtime.main(["platform-capabilities"]) == 0
+    assert runtime.main(["platform-capabilities"], paths=dependencies.paths) == 0
     captured = capsys.readouterr()
     assert json.loads(captured.out) == projected_payload()
     assert captured.err == ""
@@ -459,8 +457,7 @@ def test_current_publisher_contracts_survive_the_real_command_path(dependencies,
     publisher = current_publisher_features()
     payload["features"].update(publisher)
     dependencies.response.read.return_value = json.dumps(payload).encode()
-    with mock.patch.object(runtime, "PATHS", dependencies.paths):
-        assert runtime.main(["platform-capabilities"]) == 0
+    assert runtime.main(["platform-capabilities"], paths=dependencies.paths) == 0
     captured = capsys.readouterr()
     result = json.loads(captured.out)
     assert captured.err == ""
@@ -476,8 +473,7 @@ def test_known_future_version_fails_command_as_unknown_without_printing_partial_
     payload["features"].update(current_publisher_features())
     payload["features"]["integrationPlans"].update(version=2, diagnostics=SECRET)
     dependencies.response.read.return_value = json.dumps(payload).encode()
-    with mock.patch.object(runtime, "PATHS", dependencies.paths):
-        assert runtime.main(["platform-capabilities"]) == 2
+    assert runtime.main(["platform-capabilities"], paths=dependencies.paths) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "unknown" in captured.err
