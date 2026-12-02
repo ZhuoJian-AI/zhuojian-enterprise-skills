@@ -2031,6 +2031,8 @@ def edge_relay(profile: dict[str, Any]) -> tuple[str, int, int] | None:
             raise ValueError
         if any(type(port) is not int or not 1024 <= port <= 65535 for port in (http, https)) or http == https:
             raise ValueError
+        if relay.get("certificateMode", "http-01") not in {"http-01", "tls-alpn"}:
+            raise ValueError
     except (KeyError, TypeError, ValueError) as error:
         raise AdminError("runtime network.edgeRelay requires a private IPv4 address and two distinct unprivileged ports") from error
     return str(address), http, https
@@ -2191,6 +2193,10 @@ def restore_nginx(path: Path, previous: bytes | None) -> None:
 
 
 def issue_certificate(host: str, email: str | None, paths: Paths = PATHS) -> None:
+    relay = load_runtime(paths).get("network", {}).get("edgeRelay") or {}
+    if relay.get("certificateMode") == "tls-alpn":
+        run(["/usr/local/libexec/zhuojian-runtime-edge/certificate", "issue", host])
+        return
     command = [
         "certbot", "certonly", "--webroot", "--webroot-path", str(paths.acme),
         "--domain", host, "--non-interactive", "--agree-tos", "--keep-until-expiring",
