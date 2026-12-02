@@ -1,5 +1,7 @@
 # 当前任务
 
+- [ ] **BUILDER-SHARED-EDGE-20261202** (@Codex) 为共享 Runtime 补充私有边缘代理监听，验收双企业的 HTTPS 和证书挑战路径。
+
 - [x] **BUILDER-PROJECT-FIRST-RELEASE-20261202** (@Codex)：完成项目级首次发布说明和 1.1.72 源码，稳定分发随 SaaS 独立发布流程验收。
 
 - [ ] **BUILDER-SINGLE-SIDEBAR-STABLE-20261130** (@Codex)：通用 Builder 1.1.71，补齐子模块逐项呈现、真实角色与单侧栏验收。按现役第一方稳定入口验证 Codex 和 WorkBuddy 更新。
