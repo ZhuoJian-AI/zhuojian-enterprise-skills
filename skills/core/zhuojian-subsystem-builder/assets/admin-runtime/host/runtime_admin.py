@@ -2019,7 +2019,34 @@ def ensure_env(slug: str, profile: dict[str, Any], paths: Paths = PATHS) -> Path
     return target
 
 
+def edge_relay(profile: dict[str, Any]) -> tuple[str, int, int] | None:
+    relay = profile.get("network", {}).get("edgeRelay")
+    if relay is None:
+        return None
+    try:
+        address = ipaddress.IPv4Address(relay["address"])
+        http, https = relay["httpPort"], relay["httpsPort"]
+        private_networks = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+        if not any(address in ipaddress.IPv4Network(network) for network in private_networks):
+            raise ValueError
+        if any(type(port) is not int or not 1024 <= port <= 65535 for port in (http, https)) or http == https:
+            raise ValueError
+    except (KeyError, TypeError, ValueError) as error:
+        raise AdminError("runtime network.edgeRelay requires a private IPv4 address and two distinct unprivileged ports") from error
+    return str(address), http, https
+
+
+def http_listens(profile: dict[str, Any]) -> tuple[str, str]:
+    if relay := edge_relay(profile):
+        address, port, _ = relay
+        return f"listen {address}:{port};", ""
+    return "listen 80;", "listen [::]:80;"
+
+
 def tls_listens(profile: dict[str, Any]) -> tuple[str, str]:
+    if relay := edge_relay(profile):
+        address, _, port = relay
+        return f"listen {address}:{port} ssl;", ""
     mode = profile.get("network", {}).get("managementAccess", {}).get("mode")
     if mode == "ssh-https-multiplex":
         return "listen 127.0.0.1:8443 ssl;", "listen [::1]:8443 ssl;"
@@ -2034,11 +2061,12 @@ def nginx_text(slug: str, port: int, profile: dict[str, Any], paths: Paths = PAT
     if not (cert_dir / "fullchain.pem").is_file() or not (cert_dir / "privkey.pem").is_file():
         raise AdminError(f"HTTPS certificate is missing for {host}; run certify first")
     listen4, listen6 = tls_listens(profile)
+    http4, http6 = http_listens(profile)
     platform = platform_origin(profile)
     return f"""# Managed by {MANAGED_BY}; application={slug}
 server {{
-    listen 80;
-    listen [::]:80;
+    {http4}
+    {http6}
     server_name {host};
     location ^~ /.well-known/acme-challenge/ {{ root {paths.acme}; try_files $uri =404; }}
     location / {{ return 308 https://$host$request_uri; }}
@@ -2104,11 +2132,12 @@ def maintenance_nginx_text(slug: str, release: dict[str, Any], profile: dict[str
     ), 1).encode()
 
 
-def challenge_text(host: str, paths: Paths = PATHS) -> str:
+def challenge_text(host: str, paths: Paths = PATHS, *, profile: dict[str, Any] | None = None) -> str:
+    http4, http6 = http_listens(profile or {})
     return f"""# Temporary ACME host managed by {MANAGED_BY}
 server {{
-    listen 80;
-    listen [::]:80;
+    {http4}
+    {http6}
     server_name {host};
     location ^~ /.well-known/acme-challenge/ {{ root {paths.acme}; try_files $uri =404; }}
     location / {{ return 404; }}
@@ -2185,7 +2214,7 @@ def cmd_certify(args: argparse.Namespace, paths: Paths = PATHS) -> dict[str, Any
             recover_pending_release_switch(release, profile, paths)
         if nginx_path.exists() and not release_exists:
             raise AdminError(f"refusing unknown Nginx configuration: {nginx_path}")
-        previous = replace_nginx(nginx_path, challenge_text(names["hostname"], paths).encode())
+        previous = replace_nginx(nginx_path, challenge_text(names["hostname"], paths, profile=profile).encode())
         try:
             issue_certificate(names["hostname"], args.email, paths)
         finally:
@@ -2788,7 +2817,7 @@ def cmd_deploy(args: argparse.Namespace, paths: Paths = PATHS) -> dict[str, Any]
         nginx_path = Path(release["nginxConfig"])
         if not (cert_dir / "fullchain.pem").is_file():
             previous_nginx = replace_nginx(
-                nginx_path, challenge_text(names["hostname"], paths).encode()
+                nginx_path, challenge_text(names["hostname"], paths, profile=profile).encode()
             )
             try:
                 issue_certificate(names["hostname"], args.email, paths)
