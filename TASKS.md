@@ -1,6 +1,6 @@
 # 当前任务
 
-- [ ] **BUILDER-PROJECT-FIRST-RELEASE-20261202** (@Codex)：补齐项目预检、现有源码导入、首次发布及机器诊断隔离说明。
+- [x] **BUILDER-PROJECT-FIRST-RELEASE-20261202** (@Codex)：完成项目级首次发布说明和 1.1.72 源码，稳定分发随 SaaS 独立发布流程验收。
 
 - [ ] **BUILDER-SINGLE-SIDEBAR-STABLE-20261130** (@Codex)：通用 Builder 1.1.71，补齐子模块逐项呈现、真实角色与单侧栏验收。按现役第一方稳定入口验证 Codex 和 WorkBuddy 更新。
 
