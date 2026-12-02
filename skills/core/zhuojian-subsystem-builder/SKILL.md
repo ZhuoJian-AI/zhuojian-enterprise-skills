@@ -33,6 +33,8 @@ description: 在已获权的灼见企业服务器上开发、修复、部署子�
 
 本 Skill 从企业网页“系统研发”独立安装，普通员工业务插件不包含研发资源；保留已有独立 Skill、SSH 档案和登录。[独立 Skill 与研发通道](references/plugin-development.md)说明 SSH 和可选插件研发的区别。
 
+使用项目授权首次发布时，从[项目预检](references/plugin-development.md#项目级首次发布)进入。工作区为空就接回已制作的源码，完成验证和 Git 提交，再用同一提交预检和发布。项目级 `doctor` 返回 403 时继续使用项目预检。
+
 调用时沿用现有稳定更新机制，各检查一次：
 
 ```text
