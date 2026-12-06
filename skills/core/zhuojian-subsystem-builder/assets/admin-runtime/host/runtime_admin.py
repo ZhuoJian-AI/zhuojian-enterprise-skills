@@ -1971,6 +1971,13 @@ def ensure_env_value(payload: bytes, key: str, value: str) -> bytes:
     return upsert_env_value(payload, key, value)
 
 
+
+def workplace_embedding_origins(origin):
+    """Trust both exact public employee origins. Keep the registered issuer."""
+    hosts = ("https://ai-platform.staging.zhuojianai.com", "https://ai-platform.zhuojianai.com")
+    return (origin,) + tuple(host for host in hosts if host != origin) if origin in hosts else (origin,)
+
+
 def ensure_env(slug: str, profile: dict[str, Any], paths: Paths = PATHS) -> Path:
     slug = validate_slug(slug)
     target = paths.apps_env / f"{slug}.env"
@@ -1978,7 +1985,7 @@ def ensure_env(slug: str, profile: dict[str, Any], paths: Paths = PATHS) -> Path
     public_origin = f"https://{expected_names(slug, profile, paths)['hostname']}"
     if target.exists() or target.is_symlink():
         previous = read_secure_application_env(target)
-        updated = upsert_env_value(previous, "ZHUOJIAN_SAAS_ORIGINS", saas_origin)
+        updated = upsert_env_value(previous, "ZHUOJIAN_SAAS_ORIGINS", ",".join(workplace_embedding_origins(saas_origin)))
         updated = upsert_env_value(updated, "ZHUOJIAN_SAAS_ORIGIN", saas_origin)
         updated = upsert_env_value(updated, "ZHUOJIAN_PUBLIC_ORIGIN", public_origin)
         updated = upsert_env_value(
@@ -2003,7 +2010,7 @@ def ensure_env(slug: str, profile: dict[str, Any], paths: Paths = PATHS) -> Path
         "ZHUOJIAN_ORGANIZATION_ID": profile["organizationId"],
         "ZHUOJIAN_APPLICATION_SLUG": slug,
         "ZHUOJIAN_PUBLIC_ORIGIN": public_origin,
-        "ZHUOJIAN_SAAS_ORIGINS": saas_origin,
+        "ZHUOJIAN_SAAS_ORIGINS": ",".join(workplace_embedding_origins(saas_origin)),
         "ZHUOJIAN_SAAS_ORIGIN": saas_origin,
         "ZHUOJIAN_MANIFEST_ACCESS_TOKEN": "zjmf_" + secrets.token_urlsafe(48),
         "ZHUOJIAN_SSO_EXCHANGE_TOKEN": "zjss_" + secrets.token_urlsafe(48),
@@ -2081,7 +2088,7 @@ server {{
     ssl_certificate {cert_dir}/fullchain.pem;
     ssl_certificate_key {cert_dir}/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
-    add_header Content-Security-Policy \"frame-ancestors 'self' {platform}\" always;
+    add_header Content-Security-Policy \"frame-ancestors 'self' {' '.join(workplace_embedding_origins(platform))}\" always;
     add_header X-Content-Type-Options nosniff always;
     client_max_body_size {NGINX_CLIENT_MAX_BODY_SIZE};
     client_body_timeout 30s;

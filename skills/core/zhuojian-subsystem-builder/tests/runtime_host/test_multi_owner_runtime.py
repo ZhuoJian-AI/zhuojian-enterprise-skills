@@ -418,3 +418,14 @@ def test_backup_service_permits_the_real_recovery_write_paths_without_writable_s
     assert writable == {h.PATHS.backups.as_posix(), h.PATHS.deployments.as_posix(), h.PATHS.nginx.as_posix(),
                         "/var/log/nginx", "-/run/nginx.pid", "/run/lock", "/run/docker.sock"}
     assert h.PATHS.repositories.as_posix() not in writable
+
+
+def test_employee_origins_are_exact_and_do_not_move_the_issuer():
+    old = "https://ai-platform.staging.zhuojianai.com"
+    new = "https://ai-platform.zhuojianai.com"
+    for first, second in ((old, new), (new, old)):
+        profile = {"platform": {"baseUrl": first}}
+        assert h.workplace_embedding_origins(h.platform_origin(profile)) == (first, second)
+        assert h.platform_origin(profile) == first
+    for custom in (new + ".invalid", old + ":8443", "https://tenant.example.org"):
+        assert h.workplace_embedding_origins(custom) == (custom,)

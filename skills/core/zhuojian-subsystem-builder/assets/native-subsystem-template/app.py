@@ -112,7 +112,7 @@ EMPLOYEE_DIRECTORY_URL = f"{SAAS_ORIGIN}/api/v1/subsystem-sso/employees"
 SAAS_ORIGINS = [
     canonical_https_origin(item.strip(), "ZHUOJIAN_SAAS_ORIGINS")
     for item in os.getenv(
-        "ZHUOJIAN_SAAS_ORIGINS", "https://ai-platform.staging.zhuojianai.com"
+        "ZHUOJIAN_SAAS_ORIGINS", SAAS_ORIGIN
     ).split(",")
     if item.strip()
 ]
@@ -1139,6 +1139,8 @@ async def security_headers(request: Request, call_next):
         "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'self' "
         + " ".join(sorted(set(SAAS_ORIGINS) | {SAAS_ORIGIN})),
     )
+    if response.headers.get("content-type", "").lower().startswith("text/html"):
+        response.headers["Cache-Control"] = "private, no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers.setdefault("Referrer-Policy", "strict-origin")
     return response
