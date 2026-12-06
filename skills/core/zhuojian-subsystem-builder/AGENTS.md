@@ -1,5 +1,9 @@
 # Repository Guide
 
+## 新建系统双域规则
+
+所有企业新建、复制或从模板生成的系统，首次交付就必须同时兼容两个员工工作台生产域名。用户从哪个域名打开，就在该域名继续使用。旧书签、手输地址和深链不强制跳转，不要求企业或员工另行开通。两个域名共用同一套生产服务，与蓝绿槽位无关。正式域 https://ai-platform.zhuojianai.com 和旧域 https://ai-platform.staging.zhuojianai.com 均须通过实际登录、嵌入和电脑及手机业务页面验收。保留各自登记的授权与分发来源。
+
 ## Read first
 
 1. Read `SKILL.md` and `skill-version.json`.

@@ -1,5 +1,9 @@
 # Repository Guide
 
+## 新建系统双域规则
+
+所有企业新建、复制或从模板生成的系统，首次交付就必须同时兼容两个员工工作台生产域名。用户从哪个域名打开，就在该域名继续使用。旧书签、手输地址和深链不强制跳转，不要求企业或员工另行开通。两个域名共用同一套生产服务，与蓝绿槽位无关。正式域 https://ai-platform.zhuojianai.com 和旧域 https://ai-platform.staging.zhuojianai.com 均须通过实际登录、嵌入和电脑及手机业务页面验收。保留各自登记的授权与分发来源。
+
 ## 当前 CI 契约（2026-10-30）
 
 GitHub 仅保存源码。CI、候选源码核权、日志、制品和镜像由公司服务器执行和保存，入口与结果位置见 `.ci/project.json`。现行工作流位于 `.ci/workflows/`，原 `.github/workflows/` 保留兼容和历史检查源文件；GitHub Actions 已关闭，不得启用 hosted 核权、Actions 调度/制品、GHCR、Release 资产或提高 GitHub 预算。本文下方旧 GitHub CI/核权/资源配额要求以本条为准，历史回执保留。Windows 安装验证在开发人员 Windows 电脑按需进行，不为此常驻公司 Windows CI。

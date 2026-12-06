@@ -2,7 +2,7 @@
 
 ## 员工工作台双域接入
 
-员工工作台正式入口为 `https://ai-platform.zhuojianai.com`，旧入口 `https://ai-platform.staging.zhuojianai.com` 继续提供生产服务。现有 API、登录交换、插件市场、回调和更新地址保持各自登记的来源。其他自定义平台按原配置隔离。
+所有企业新建、复制或从模板生成的系统，首次交付就必须同时兼容两个员工工作台生产域名。用户从哪个域名打开，就在该域名继续使用。旧书签、手输地址和深链不强制跳转，不要求企业或员工另行开通。两个域名共用同一套生产服务，与蓝绿槽位无关。员工工作台正式入口为 `https://ai-platform.zhuojianai.com`，旧入口 `https://ai-platform.staging.zhuojianai.com` 继续提供生产服务。现有 API、登录交换、插件市场、回调和更新地址保持各自登记的来源。其他自定义平台按原配置隔离。
 
 - 同时检查 Runtime 生成的 Nginx、应用中间件与实际业务页面的每一条 CSP `frame-ancestors`，以及 SSO 的 Referer 来源校验。仅信任准确登记的 HTTPS 来源，禁止通配符和后缀匹配。
 - 校验本次 SSO 来源及交换结果后，把实际父页来源保存在本次服务端会话中。bootstrap、ready、刷新及导航消息沿用这个来源，接收时核对来源、窗口和启动随机数。旧会话缺少来源时重新从工作台进入。
