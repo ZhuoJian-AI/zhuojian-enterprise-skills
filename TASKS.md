@@ -1,5 +1,7 @@
 # 当前任务
 
+- [x] DUAL-ORIGIN-RUNTIME-20261206（Codex）修复员工新旧域嵌入、就绪消息与研发插件交付，保留签发和更新来源。
+
 - [x] **BUILDER-SHARED-EDGE-20261202** (@Codex) 私有边缘代理监听已实现，双企业的 HTTPS 和证书挑战在隔离环境通过。生产发版和节点验收由 SaaS 共享 Runtime 交接跟踪。
 
 - [x] **BUILDER-PROJECT-FIRST-RELEASE-20261202** (@Codex)：完成项目级首次发布说明和 1.1.72 源码，稳定分发随 SaaS 独立发布流程验收。
