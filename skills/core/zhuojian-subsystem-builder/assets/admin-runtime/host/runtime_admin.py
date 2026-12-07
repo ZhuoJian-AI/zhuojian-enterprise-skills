@@ -2161,28 +2161,107 @@ def read_optional_plain(path: Path) -> bytes | None:
     return None
 
 
+NGINX_SERVER_NAMES_HASH_FILE = "00-zhuojian-server-names-hash.conf"
+MIN_SERVER_NAMES_HASH_BUCKET_SIZE = 128
+SERVER_NAMES_HASH_RE = re.compile(r"\bserver_names_hash_bucket_size\s+(\d+)\s*;")
+
+
+def _iter_nginx_hash_candidates(nginx_dir: Path) -> list[Path]:
+    candidates: list[Path] = []
+    if nginx_dir.name == "conf.d":
+        main_conf = nginx_dir.parent / "nginx.conf"
+        if main_conf.is_file() and not main_conf.is_symlink():
+            candidates.append(main_conf)
+        sites_enabled = nginx_dir.parent / "sites-enabled"
+        if sites_enabled.is_dir():
+            for entry in sorted(sites_enabled.iterdir()):
+                if entry.is_file():
+                    candidates.append(entry)
+    if nginx_dir.is_dir():
+        for entry in sorted(nginx_dir.glob("*.conf")):
+            if entry.is_file() and not entry.is_symlink():
+                candidates.append(entry)
+    return candidates
+
+
+def ensure_nginx_server_names_hash_bucket_size(
+    nginx_dir: Path,
+    min_size: int = MIN_SERVER_NAMES_HASH_BUCKET_SIZE,
+) -> tuple[Path, bytes | None] | None:
+    """Ensure Nginx http{} has server_names_hash_bucket_size >= min_size without creating duplicates."""
+    if not nginx_dir.is_dir():
+        return None
+    low_match: tuple[Path, bytes] | None = None
+    for candidate in _iter_nginx_hash_candidates(nginx_dir):
+        try:
+            raw = candidate.read_bytes()
+        except OSError:
+            continue
+        text = raw.decode("utf-8", errors="replace")
+        for line in text.splitlines():
+            active = line.split("#", 1)[0]
+            match = SERVER_NAMES_HASH_RE.search(active)
+            if match:
+                if int(match.group(1)) >= min_size:
+                    return None
+                if low_match is None and not candidate.is_symlink():
+                    low_match = (candidate, raw)
+    if low_match is not None:
+        target, previous = low_match
+        lines = previous.decode("utf-8", errors="replace").splitlines(keepends=True)
+        updated: list[str] = []
+        changed = False
+        for line in lines:
+            if not changed:
+                code, sep, comment = line.partition("#")
+                new_code, count = SERVER_NAMES_HASH_RE.subn(
+                    f"server_names_hash_bucket_size {min_size};", code, count=1
+                )
+                if count:
+                    line = new_code + sep + comment
+                    changed = True
+            updated.append(line)
+        if changed:
+            atomic_write(target, "".join(updated).encode("utf-8"), 0o644)
+            return target, previous
+        return None
+    hash_path = nginx_dir / NGINX_SERVER_NAMES_HASH_FILE
+    content = (
+        "# Managed by zhuojian-runtime-admin/v1; ensures long project-<uuid> hostnames fit.\n"
+        f"server_names_hash_bucket_size {min_size};\n"
+    ).encode("utf-8")
+    atomic_write(hash_path, content, 0o644)
+    return hash_path, None
+
+
+def _rollback_nginx_file(path: Path, previous: bytes | None) -> None:
+    if previous is None:
+        with contextlib.suppress(FileNotFoundError):
+            path.unlink()
+    else:
+        atomic_write(path, previous, 0o644)
+
+
 def replace_nginx(path: Path, content: bytes | None) -> bytes | None:
     previous = read_optional_plain(path)
+    hash_change: tuple[Path, bytes | None] | None = None
     if content is None:
         with contextlib.suppress(FileNotFoundError):
             path.unlink()
     else:
+        hash_change = ensure_nginx_server_names_hash_bucket_size(path.parent)
         atomic_write(path, content, 0o644)
     test = run(["nginx", "-t"], check=False)
     if test.returncode:
-        if previous is None:
-            with contextlib.suppress(FileNotFoundError):
-                path.unlink()
-        else:
-            atomic_write(path, previous, 0o644)
+        _rollback_nginx_file(path, previous)
+        if hash_change is not None:
+            _rollback_nginx_file(*hash_change)
         raise AdminError(f"Nginx validation failed: {(test.stderr or test.stdout).strip()[-2000:]}")
     reload_result = run(["systemctl", "reload", "nginx"], check=False)
     if reload_result.returncode:
-        if previous is None:
-            with contextlib.suppress(FileNotFoundError):
-                path.unlink()
-        else:
-            atomic_write(path, previous, 0o644)
+        _rollback_nginx_file(path, previous)
+        if hash_change is not None:
+            _rollback_nginx_file(*hash_change)
         run(["nginx", "-t"])
         run(["systemctl", "reload", "nginx"])
         raise AdminError("Nginx reload failed; previous configuration restored")
