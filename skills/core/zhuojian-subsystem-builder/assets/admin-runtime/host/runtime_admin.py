@@ -2783,8 +2783,15 @@ def verify_unregistered_initial_replacement(
         raise AdminError(
             "current release still awaits SaaS registration; publish or reconcile it before deploying again"
         )
-    if release.get("status") != "awaiting_platform_registration" or release.get("history"):
-        raise AdminError("initial replacement requires an unregistered first candidate with no release history")
+    history = release.get("history")
+    if history is None:
+        history = []
+    has_registered_history = not isinstance(history, list) or any(
+        not isinstance(entry, dict) or entry.get("registrationStatus") != "never_registered"
+        for entry in history
+    )
+    if release.get("status") != "awaiting_platform_registration" or has_registered_history:
+        raise AdminError("initial replacement requires an unregistered first candidate with no registered release history")
     identity = validated_recorded_release_identity(release, profile, required=True)
     assert identity is not None
     current_commit, _ = identity

@@ -188,4 +188,4 @@ Authorization: Bearer <ECS Runtime 登记凭证>
 zhuojian-runtime deploy <applicationSlug> --source-commit <修复提交> --expected-current-commit <首次候选精确SHA> --replace-unregistered-initial
 ```
 
-该入口只接受没有发布历史的首次候选，并通过已有 Runtime 身份实时验证 SaaS 模块不存在。平台已有记录、网络失败、身份不符或 SHA 变化都拒绝；源提交、Docker 身份、备份、受控维护和失败恢复继续使用原流程。从未登记的旧候选会保留历史标记，但不作为健康回退点。更新 Runtime helper 后才能使用此参数，不能只更新文档。
+该入口只接受尚未完成首次 SaaS 登记的候选（允许 `history` 中仅包含 `registrationStatus: "never_registered"` 的未登记旧候选，支持首次登记前多次修复替换；一旦存在任何已登记发布历史则拒绝），并通过已有 Runtime 身份实时验证 SaaS 模块不存在。平台已有记录、网络失败、身份不符或 SHA 变化都拒绝；源提交、Docker 身份、备份、受控维护和失败恢复继续使用原流程。从未登记的旧候选会保留历史标记，但不作为健康回退点。更新 Runtime helper 后才能使用此参数，不能只更新文档。

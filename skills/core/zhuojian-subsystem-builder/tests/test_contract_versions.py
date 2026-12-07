@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_skill_release_version_is_separate_from_contract_revision() -> None:
     metadata = load_skill_metadata(ROOT)
 
-    assert metadata["skillVersion"] == "1.1.75"
+    assert metadata["skillVersion"] == "1.1.76"
     assert metadata["defaultContractRevision"] == "2.5"
     assert metadata["supportedContractRevisions"] == ["2.4", "2.5"]
 
@@ -57,3 +57,10 @@ def test_new_systems_keep_both_workplace_origins() -> None:
         assert "https://ai-platform.zhuojianai.com" in rules
         assert "https://ai-platform.staging.zhuojianai.com" in rules
         assert "首次交付" in rules and "不强制跳转" in rules
+
+
+def test_standard_app_local_preview_and_scaffold_guidance() -> None:
+    for name in ("SKILL.md", "references/plugin-development.md", "references/guided-development.md"):
+        rules = (ROOT / name).read_text(encoding="utf-8")
+        assert "development_prepare_standard_app" in rules
+        assert "Docker" in rules

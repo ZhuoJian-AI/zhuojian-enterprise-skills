@@ -26,10 +26,27 @@ class UnregisteredInitialReplacementTests(unittest.TestCase):
     def test_existing_platform_record_is_not_replaceable(self):
         for status in [200,201,401,403,409,500]:
             with self.subTest(status=status),self.assertRaises(runtime.AdminError):self.verify(status)
-    def test_missing_explicit_flag_pin_or_empty_history_refuses_before_network(self):
-        variants=[('flag',False),('pin','b'*40),('history',[{'commit':'c'*40}]),('status','healthy')]
+    def test_consecutive_unregistered_replacements_allowed_when_history_is_never_registered(self):
+        self.release['history']=[
+            {'commit':'1'*40,'image':'zhuojian/example/orders:'+'1'*40,'registrationStatus':'never_registered'},
+            {'commit':'2'*40,'image':'zhuojian/example/orders:'+'2'*40,'registrationStatus':'never_registered'},
+        ]
+        before=copy.deepcopy(self.release);result,identity,request=self.verify()
+        self.assertEqual(self.release,before);self.assertEqual(result['commit'],self.sha);self.assertTrue(result['platformModuleAbsent'])
+        self.assertEqual(request.call_args.args[2:4],('GET','/api/v1/ecs-publisher/modules/orders'))
+        identity.assert_called_once()
+    def test_missing_explicit_flag_pin_or_registered_history_refuses_before_network(self):
+        variants=[
+            ('flag',False),
+            ('pin','b'*40),
+            ('history',[{'commit':'c'*40}]),
+            ('history',[{'commit':'1'*40,'registrationStatus':'never_registered'},{'commit':'c'*40}]),
+            ('history',['malformed']),
+            ('history','not-a-list'),
+            ('status','healthy'),
+        ]
         for name,value in variants:
-            with self.subTest(name=name):
+            with self.subTest(name=name,value=value):
                 self.setUp()
                 if name=='flag':self.args.replace_unregistered_initial=value
                 elif name=='pin':self.args.expected_current_commit=value
