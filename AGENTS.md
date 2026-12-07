@@ -4,6 +4,14 @@
 
 所有企业新建、复制或从模板生成的系统，首次交付就必须同时兼容两个员工工作台生产域名。用户从哪个域名打开，就在该域名继续使用。旧书签、手输地址和深链不强制跳转，不要求企业或员工另行开通。两个域名共用同一套生产服务，与蓝绿槽位无关。正式域 https://ai-platform.zhuojianai.com 和旧域 https://ai-platform.staging.zhuojianai.com 均须通过实际登录、嵌入和电脑及手机业务页面验收。保留各自登记的授权与分发来源。
 
+## 功能改动必须同步更新说明书（强制，2026-12-07）
+
+之后在本仓改动任何研发能力、模板、脚手架、发布契约、运行时脚本或排障口径，**同一 PR 必须同步更新对应说明书，不得只改代码不改文档**：
+
+- **本仓 Skill 说明书**：同步更新受影响的 `SKILL.md`、`references/`、`CHANGELOG.md` 与 `skill-version.json`，并运行对应 Skill 测试和校验。
+- **跨仓同步 `ai-platform` 动态与静态说明书**：若改动影响员工或开发者可见流程、MCP 工具用法或排障提示，必须在 `ai-platform` 同步更新服务端动态说明书（`saas_manual.json`、`enterprise_operation_cards.py`、`enterprise_development_contracts.py`、`deploy/enterprise-development/gateway.py` & `release_validator.py`、`DevelopmentGuide.tsx`）以及静态插件包（`plugins/bundled-skills`、`plugins/zhuojian-enterprise`、`plugins/workbuddy-zhuojian-enterprise`）。
+- **现行研发默认路径共识（2026-12-07）**：静态页面与「页面 + Python + SQLite」标准应用默认先在用户本机免 Docker 试跑，确认后优先走 `development_prepare_standard_app` 标准脚手架再同步和部署；首次部署尚未完成工作台登记的候选版本，允许带当前精确提交哈希反复修复替换。
+
 ## 当前 CI 契约（2026-10-30）
 
 GitHub 仅保存源码。CI、候选源码核权、日志、制品和镜像由公司服务器执行和保存，入口与结果位置见 `.ci/project.json`。现行工作流位于 `.ci/workflows/`，原 `.github/workflows/` 保留兼容和历史检查源文件；GitHub Actions 已关闭，不得启用 hosted 核权、Actions 调度/制品、GHCR、Release 资产或提高 GitHub 预算。本文下方旧 GitHub CI/核权/资源配额要求以本条为准，历史回执保留。Windows 安装验证在开发人员 Windows 电脑按需进行，不为此常驻公司 Windows CI。
