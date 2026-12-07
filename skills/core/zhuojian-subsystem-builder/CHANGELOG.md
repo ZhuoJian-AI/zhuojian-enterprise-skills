@@ -1,5 +1,10 @@
 # 更新记录
 
+## 1.1.76 - 2026-12-07
+
+- 修复 `runtime_admin.py` 首次未登记候选二次修复死锁：在完成首次 SaaS 登记前，当 `history` 全部为 `never_registered` 时允许带当前精确 SHA 多次使用 `--replace-unregistered-initial` 替换，仍严格拦截已登记历史及回退到未登记版本。
+- 明确静态页面与「页面 + Python + SQLite」标准应用先在开发者本机免 Docker 试跑，再优先调用 `development_prepare_standard_app` 自动补齐协议 2.5 清单、双域 SSO 网关壳与构建文件。
+
 ## 1.1.75 - 2026-12-06
 
 - 所有企业新建系统默认兼容两个生产域名。旧书签和深链保持原域，项目模板同步此约定。

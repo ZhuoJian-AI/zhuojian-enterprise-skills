@@ -45,6 +45,8 @@ description: 在已获权的灼见企业服务器上开发、修复、部署子�
 
 使用项目授权首次发布时，从[项目预检](references/plugin-development.md#项目级首次发布)进入。工作区为空就接回已制作的源码，完成验证和 Git 提交，再用同一提交预检和发布。项目级 `doctor` 返回 403 时继续使用项目预检。
 
+静态页面及「页面 + Python + SQLite」标准应用，开发期**先在开发者本机直接试跑验收**（用本机 Python 或静态服务器直接运行，无需安装 Docker，本机不直连生产库或真实 SSO），确认页面与业务流程正常后再推送到项目工作区。推送后优先调用 `development_prepare_standard_app` 自动补齐协议 2.5 `subsystem.json`、双域 SSO 网关壳、`Dockerfile` 与 `compose.yaml` 并自动触发预检；不要手写 `Dockerfile`/清单或在只读容器里折腾 `pip install`。
+
 调用时沿用现有稳定更新机制，各检查一次：
 
 ```text
