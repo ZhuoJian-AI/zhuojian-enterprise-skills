@@ -1,5 +1,9 @@
 # 更新记录
 
+## 1.1.77 - 2026-12-07
+
+- 修复 `runtime_admin.py` 在部署长域名项目工作台（`project-<32位UUID>.<企业后缀>`）时可能触发 Nginx `server_names_hash_bucket_size: 64` 溢出的问题：`replace_nginx` 在校验前自动检测 `/etc/nginx/nginx.conf`、`conf.d/*.conf` 与 `sites-enabled/*`，仅在未启用或小于 `128` 时补齐至 `128`（已有 `>= 128` 配置时不重复写入，校验或重载失败时一并回滚）。
+
 ## 1.1.76 - 2026-12-07
 
 - 修复 `runtime_admin.py` 首次未登记候选二次修复死锁：在完成首次 SaaS 登记前，当 `history` 全部为 `never_registered` 时允许带当前精确 SHA 多次使用 `--replace-unregistered-initial` 替换，仍严格拦截已登记历史及回退到未登记版本。
