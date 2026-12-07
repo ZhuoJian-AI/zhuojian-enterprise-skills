@@ -11,6 +11,7 @@
 - **本仓 Skill 说明书**：同步更新受影响的 `SKILL.md`、`references/`、`CHANGELOG.md` 与 `skill-version.json`，并运行对应 Skill 测试和校验。
 - **跨仓同步 `ai-platform` 动态与静态说明书**：若改动影响员工或开发者可见流程、MCP 工具用法或排障提示，必须在 `ai-platform` 同步更新服务端动态说明书（`saas_manual.json`、`enterprise_operation_cards.py`、`enterprise_development_contracts.py`、`deploy/enterprise-development/gateway.py` & `release_validator.py`、`DevelopmentGuide.tsx`）以及静态插件包（`plugins/bundled-skills`、`plugins/zhuojian-enterprise`、`plugins/workbuddy-zhuojian-enterprise`）。
 - **现行研发默认路径共识（2026-12-07）**：静态页面与「页面 + Python + SQLite」标准应用默认先在用户本机免 Docker 试跑，确认后优先走 `development_prepare_standard_app` 标准脚手架再同步和部署；首次部署尚未完成工作台登记的候选版本，允许带当前精确提交哈希反复修复替换。
+- **底座或 Runtime 脚本更新必须全量扫描在役 Runtime 同步升级（强制，2026-12-07）**：凡改动 `runtime_admin.py` 或企业开发网关契约，上线时必须按 SaaS 库 `ecs_runtimes` 全量盘点所有 `is_active = true` 的在役 Runtime（含同机多租户单元），逐台滚动升级并核验版本 SHA-256 与 `/health`；暂不可达主机逐台如实列明，严禁只升级单机即宣称全平台生效。
 
 ## 当前 CI 契约（2026-10-30）
 
