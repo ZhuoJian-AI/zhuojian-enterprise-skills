@@ -2278,6 +2278,17 @@ def restore_nginx(path: Path, previous: bytes | None) -> None:
     run(["systemctl", "reload", "nginx"])
 
 
+_CERT_HTTP_STATUS_RE = re.compile(
+    r"(?:Invalid response from https?://[^\s:]+:\s*|HTTP(?:/[\d.]+)?\s+|status(?:\s+code)?\s*[:=]?\s*)([45]\d{2})\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_cert_http_status(detail: str) -> int | None:
+    match = _CERT_HTTP_STATUS_RE.search(detail or "")
+    return int(match.group(1)) if match else None
+
+
 def certificate_mode(profile: dict[str, Any]) -> str:
     network = profile.get("network") or {}
     relay = network.get("edgeRelay") or {}
@@ -2288,18 +2299,27 @@ def certificate_mode(profile: dict[str, Any]) -> str:
 
 
 def issue_certificate(host: str, email: str | None, paths: Paths = PATHS) -> None:
-    if certificate_mode(load_runtime(paths)) == "tls-alpn":
-        run(["/usr/local/libexec/zhuojian-runtime-edge/certificate", "issue", host])
-        return
-    command = [
-        "certbot", "certonly", "--webroot", "--webroot-path", str(paths.acme),
-        "--domain", host, "--non-interactive", "--agree-tos", "--keep-until-expiring",
-    ]
-    if email:
-        command += ["--email", email]
+    mode = certificate_mode(load_runtime(paths))
+    if mode == "tls-alpn":
+        command = ["/usr/local/libexec/zhuojian-runtime-edge/certificate", "issue", host]
     else:
-        command += ["--register-unsafely-without-email"]
-    run(command)
+        command = [
+            "certbot", "certonly", "--webroot", "--webroot-path", str(paths.acme),
+            "--domain", host, "--non-interactive", "--agree-tos", "--keep-until-expiring",
+        ]
+        if email:
+            command += ["--email", email]
+        else:
+            command += ["--register-unsafely-without-email"]
+    try:
+        run(command)
+    except AdminError as exc:
+        http_status = _extract_cert_http_status(str(exc))
+        marker = f"[zhuojian-cert-error] stage=certificate_issuance mode={mode} domain={host}"
+        if http_status is not None:
+            marker += f" http_status={http_status}"
+        print(marker, file=sys.stderr, flush=True)
+        raise AdminError(f"certificate_issuance_failed {marker}: {exc}") from exc
 
 
 def cmd_certify(args: argparse.Namespace, paths: Paths = PATHS) -> dict[str, Any]:
