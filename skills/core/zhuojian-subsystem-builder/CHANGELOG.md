@@ -1,5 +1,9 @@
 # 更新记录
 
+## 1.1.79 - 2026-12-08
+
+- 修复 `runtime_admin.py` 仅读取 `network.edgeRelay.certificateMode` 导致非 `edgeRelay` 的 TLS-ALPN 节点在升级后退回 HTTP-01 签发 404 的问题：新增 `certificate_mode(profile)` 优先读取顶层 `network.certificateMode`，兼容既有 `network.edgeRelay.certificateMode`，默认 `http-01`，非法取值抛出 `AdminError`。
+
 ## 1.1.78 - 2026-12-08
 
 - 每轮开发主动发现已登记工作区并对比实际运行提交与 Git 基线。发布前复查线上版本，保留分叉或未提交的工作。状态读取失败时，继续按存量项目排查。

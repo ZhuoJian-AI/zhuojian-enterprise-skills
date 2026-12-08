@@ -1380,3 +1380,45 @@ def test_rollback_uses_the_same_durable_switch_protocol():
         assert events.index("docker-stop") < events.index("backup-verified") < events.index("docker-start")
         assert events.index("nginx-applied") < events.index("persist:complete")
         assert result["commit"] == target_commit
+
+
+def test_issue_certificate_supports_top_level_and_edge_relay_tls_alpn():
+    calls = []
+
+    def fake_run(cmd, **_kwargs):
+        calls.append(cmd)
+        return ok_result()
+
+    with mock.patch.object(runtime_admin, "run", side_effect=fake_run):
+        with mock.patch.object(
+            runtime_admin, "load_runtime", return_value={"network": {"certificateMode": "tls-alpn"}}
+        ):
+            runtime_admin.issue_certificate("crm.dinghong-office.staging.zhuojianai.com", None)
+        assert calls[-1] == [
+            "/usr/local/libexec/zhuojian-runtime-edge/certificate",
+            "issue",
+            "crm.dinghong-office.staging.zhuojianai.com",
+        ]
+
+        with mock.patch.object(
+            runtime_admin,
+            "load_runtime",
+            return_value={"network": {"edgeRelay": {"certificateMode": "tls-alpn"}}},
+        ):
+            runtime_admin.issue_certificate("crm.dinghong.staging.zhuojianai.com", None)
+        assert calls[-1] == [
+            "/usr/local/libexec/zhuojian-runtime-edge/certificate",
+            "issue",
+            "crm.dinghong.staging.zhuojianai.com",
+        ]
+
+        with mock.patch.object(runtime_admin, "load_runtime", return_value={"network": {}}):
+            runtime_admin.issue_certificate("crm.aifabei.example.com", "ops@example.com")
+        assert calls[-1][0] == "certbot"
+        assert "--domain" in calls[-1]
+
+        with mock.patch.object(
+            runtime_admin, "load_runtime", return_value={"network": {"certificateMode": "invalid"}}
+        ):
+            with pytest.raises(runtime_admin.AdminError, match="unsupported Runtime certificate mode"):
+                runtime_admin.issue_certificate("crm.aifabei.example.com", None)
