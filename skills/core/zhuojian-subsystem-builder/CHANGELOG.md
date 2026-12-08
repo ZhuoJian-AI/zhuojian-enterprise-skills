@@ -1,5 +1,9 @@
 # 更新记录
 
+## 1.1.80 - 2026-12-08
+
+- 在 `runtime_admin.issue_certificate` 真实失败点输出脱敏后的结构化证书诊断行 `[zhuojian-cert-error] stage=certificate_issuance mode=<mode> domain=<host>`（仅从实际失败输出提取到 4xx/5xx 时附带 `http_status=<code>`），便于研发网关精准归类证书失败而非误判为应用源码错误。
+
 ## 1.1.79 - 2026-12-08
 
 - 修复 `runtime_admin.py` 仅读取 `network.edgeRelay.certificateMode` 导致非 `edgeRelay` 的 TLS-ALPN 节点在升级后退回 HTTP-01 签发 404 的问题：新增 `certificate_mode(profile)` 优先读取顶层 `network.certificateMode`，兼容既有 `network.edgeRelay.certificateMode`，默认 `http-01`，非法取值抛出 `AdminError`。

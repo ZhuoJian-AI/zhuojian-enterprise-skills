@@ -1422,3 +1422,36 @@ def test_issue_certificate_supports_top_level_and_edge_relay_tls_alpn():
         ):
             with pytest.raises(runtime_admin.AdminError, match="unsupported Runtime certificate mode"):
                 runtime_admin.issue_certificate("crm.aifabei.example.com", None)
+
+
+def test_issue_certificate_emits_structured_diagnostic_on_failure(capsys):
+    with mock.patch.object(
+        runtime_admin, "load_runtime", return_value={"network": {}}
+    ), mock.patch.object(
+        runtime_admin,
+        "run",
+        side_effect=runtime_admin.AdminError(
+            "command failed (certbot): Invalid response from "
+            "http://crm.dinghong-office.staging.zhuojianai.com/.well-known/acme-challenge/x: 404"
+        ),
+    ):
+        with pytest.raises(runtime_admin.AdminError) as err:
+            runtime_admin.issue_certificate("crm.dinghong-office.staging.zhuojianai.com", None)
+    stderr = capsys.readouterr().err
+    assert "[zhuojian-cert-error] stage=certificate_issuance mode=http-01 domain=crm.dinghong-office.staging.zhuojianai.com http_status=404" in stderr
+    assert "http_status=404" in str(err.value)
+
+    # Without HTTP status in subprocess output, http_status must be omitted (not fabricated).
+    with mock.patch.object(
+        runtime_admin, "load_runtime", return_value={"network": {"certificateMode": "tls-alpn"}}
+    ), mock.patch.object(
+        runtime_admin,
+        "run",
+        side_effect=runtime_admin.AdminError("command failed (/usr/local/libexec/zhuojian-runtime-edge/certificate): timeout"),
+    ):
+        with pytest.raises(runtime_admin.AdminError) as err2:
+            runtime_admin.issue_certificate("crm.dinghong-office.staging.zhuojianai.com", None)
+    stderr2 = capsys.readouterr().err
+    assert "[zhuojian-cert-error] stage=certificate_issuance mode=tls-alpn domain=crm.dinghong-office.staging.zhuojianai.com" in stderr2
+    assert "http_status=" not in stderr2
+    assert "http_status=" not in str(err2.value)
