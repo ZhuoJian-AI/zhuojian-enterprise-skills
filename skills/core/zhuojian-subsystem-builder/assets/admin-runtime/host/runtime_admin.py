@@ -2278,9 +2278,17 @@ def restore_nginx(path: Path, previous: bytes | None) -> None:
     run(["systemctl", "reload", "nginx"])
 
 
+def certificate_mode(profile: dict[str, Any]) -> str:
+    network = profile.get("network") or {}
+    relay = network.get("edgeRelay") or {}
+    mode = network.get("certificateMode", relay.get("certificateMode", "http-01"))
+    if mode not in {"http-01", "tls-alpn"}:
+        raise AdminError("unsupported Runtime certificate mode")
+    return mode
+
+
 def issue_certificate(host: str, email: str | None, paths: Paths = PATHS) -> None:
-    relay = load_runtime(paths).get("network", {}).get("edgeRelay") or {}
-    if relay.get("certificateMode") == "tls-alpn":
+    if certificate_mode(load_runtime(paths)) == "tls-alpn":
         run(["/usr/local/libexec/zhuojian-runtime-edge/certificate", "issue", host])
         return
     command = [
