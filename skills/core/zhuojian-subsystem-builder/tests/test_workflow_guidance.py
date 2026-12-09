@@ -66,7 +66,7 @@ def test_source_cli_uses_shared_workflow_validation(tmp_path):
 
 
 @pytest.mark.parametrize("revision", ["2.4", "2.5"])
-def test_absent_optional_fields_remain_compatible_and_do_not_exempt_normal_query_limit(revision):
+def test_absent_workflow_guides_and_check_preserve_query_compatibility(revision):
     payload = fixture()
     payload["contractRevision"] = revision
     metadata = page(payload)["aiSemantics"]
@@ -77,9 +77,11 @@ def test_absent_optional_fields_remain_compatible_and_do_not_exempt_normal_query
         "properties": {"limit": {"type": "integer", "maximum": 500}},
     }
     assert errors(payload) == []
+    action(payload)["inputSchema"]["properties"] = {"context": {"type": "object"}}
+    assert errors(payload) == []
     if revision == "2.5":
-        action(payload)["inputSchema"]["properties"] = {"context": {"type": "object"}}
-        assert any("limit" in error for error in errors(payload))
+        action(payload)["inputSchema"]["properties"]["limit"] = {"type": "integer", "maximum": 501}
+        assert any("maximum 不超过 500" in error for error in errors(payload))
 
 
 @pytest.mark.parametrize("replacement", [None, {}, [None], [fixture()["modules"][0]["pages"][0]["aiSemantics"]["workflowGuides"][0]] * 4])
