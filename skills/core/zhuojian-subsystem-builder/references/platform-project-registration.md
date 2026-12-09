@@ -15,7 +15,7 @@
 
 ## 企业子系统的发布收尾
 
-用户明确要求先接入但不开放权限时，首次调用 `publish_subsystem.py` 加 `--initial-access-policy disabled`。工具先核验鉴权的平台能力，缺少支持立即中止。新应用应为 `is_active=false`、`admin_disabled=true`、`assistant_enabled=false`、授权记录为零；系统开发者也不得自动获权。登记 healthy 表示契约健康，不表示已开放。重复同步保留持久策略，后续管理员显式开放须另有授权。已有普通应用不能借首次策略偷偷撤权，冲突须中止。验收期间不能为了打开页面而临时授权真实员工。
+用户明确要求先接入但不开放权限时，首次调用 `publish_subsystem.py` 加 `--initial-access-policy disabled`。工具先核验鉴权的平台能力，缺少支持立即中止。新应用应为 `is_active=false`、`admin_disabled=true`、授权记录为零；系统开发者也不得自动获权。登记 healthy 表示契约健康，不表示已开放。重复同步保留持久策略，后续管理员显式开放须另有授权。已有普通应用不能借首次策略偷偷撤权，冲突须中止。验收期间不能为了打开页面而临时授权真实员工。
 
 1. 保留已确认企业/Runtime/应用身份，按 [ECS 直接发布](direct-ecs-deployment.md) 完成真实版本、baseUrl、Manifest 和模块登记，确认平台接受并激活目标版本。
 2. 使用当前Runtime的模块登记查询及真实支持的企业目录，核对企业/环境、应用身份、名称、模块、实际生效commit与baseUrl。保留脱敏读回证据；再用已获权员工身份验证实际入口。目录/接口的能力必须来自目标环境，不能虚构端点、导出管理员Token或借其他企业身份。Runtime healthy只能证明登记，不代替员工业务验收。

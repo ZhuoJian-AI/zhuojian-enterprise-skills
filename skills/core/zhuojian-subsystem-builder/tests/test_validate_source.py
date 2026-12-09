@@ -342,7 +342,7 @@ def test_v25_requires_page_semantics(tmp_path: Path):
     assert "缺少 aiSemantics" in result.stdout
 
 
-def test_v25_requires_interaction_anchors_for_every_ai_action(tmp_path: Path):
+def test_v25_accepts_pages_without_optional_interaction_anchors(tmp_path: Path):
     project = write_valid_project(tmp_path)
     manifest = json.loads((project / "subsystem.json").read_text(encoding="utf-8"))
     semantics = manifest["modules"][0]["pages"][0]["aiSemantics"]
@@ -352,9 +352,7 @@ def test_v25_requires_interaction_anchors_for_every_ai_action(tmp_path: Path):
 
     result = run_validator(project)
 
-    assert result.returncode == 1
-    assert "interactionAnchors" in result.stdout
-    assert "AI Action 未登记交互锚点" in result.stdout
+    assert result.returncode == 0, result.stdout
 
 
 def test_v25_rejects_duplicate_or_cross_page_anchor_action_mapping(tmp_path: Path):
@@ -372,7 +370,7 @@ def test_v25_rejects_duplicate_or_cross_page_anchor_action_mapping(tmp_path: Pat
     result = run_validator(project)
 
     assert result.returncode == 1
-    assert "必须唯一绑定本页 AI Action" in result.stdout
+    assert "必须唯一绑定本页 Action" in result.stdout
 
 
 def test_v25_rejects_unknown_related_page_and_unbounded_query(tmp_path: Path):
@@ -444,7 +442,7 @@ def test_v25_rejects_specialist_ai_that_writes_or_skips_confirmation(tmp_path: P
 
     assert result.returncode == 1
     assert "必须人工确认" in result.stdout
-    assert "必须是 AI 可用的 query" in result.stdout
+    assert "必须是 query" in result.stdout
 
 
 def test_unknown_contract_revision_is_rejected(tmp_path: Path):

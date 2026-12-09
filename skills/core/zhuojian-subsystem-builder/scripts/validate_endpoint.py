@@ -213,7 +213,7 @@ def validate_action_contract(
     if isinstance(ai_tool, dict):
         if "whenToUse" in ai_tool:
             check_optional_text(ai_tool["whenToUse"], f"{label}.aiTool.whenToUse")
-        elif action.get("aiEnabled"):
+        else:
             warn(f"{label}.aiTool.whenToUse 是推荐增强项。")
         for field in ("whenNotToUse", "sideEffects"):
             if field in ai_tool:
@@ -245,7 +245,7 @@ def validate_action_contract(
                 )
         if action.get("requiresConfirmation") and "confirmationPrompt" not in ai_tool:
             warn(f"{label} 需要确认，建议补充 aiTool.confirmationPrompt。")
-    elif action.get("aiEnabled"):
+    else:
         warn(f"{label}.aiTool 未提供；平台将使用 description 生成基础工具，不阻断登记。")
 
     input_schema = action["inputSchema"]
@@ -260,7 +260,6 @@ def validate_action_contract(
         validate_export_schema(action, label)
     if (
         contract_revision == "2.5"
-        and action.get("aiEnabled")
         and operation in {"create", "update", "delete", "approve"}
     ):
         properties = input_schema.get("properties")
@@ -273,7 +272,6 @@ def validate_action_contract(
             raise SystemExit(f"{label}.inputSchema.additionalProperties 必须为 false。")
     if (
         contract_revision == "2.5"
-        and action.get("aiEnabled")
         and operation in {"delete", "approve"}
         and not action.get("requiresConfirmation")
     ):
@@ -448,7 +446,7 @@ def main() -> int:
         for action_index, action in enumerate(actions):
             action_label = f"{label}.actions[{action_index}]"
             required = (
-                "actionKey", "name", "description", "operation", "aiEnabled", "requiresConfirmation",
+                "actionKey", "name", "description", "operation", "requiresConfirmation",
                 "inputSchema", "resultSchema",
             )
             if not isinstance(action, dict) or any(key not in action for key in required):
@@ -459,7 +457,7 @@ def main() -> int:
             action_keys.add(key)
             if action["operation"] not in {"query", "create", "update", "delete", "export", "approve"}:
                 raise SystemExit(f"{action_label}.operation 不受支持。")
-            if not isinstance(action["aiEnabled"], bool) or not isinstance(action["requiresConfirmation"], bool):
+            if not isinstance(action.get("aiEnabled", True), bool) or not isinstance(action["requiresConfirmation"], bool):
                 raise SystemExit(f"{action_label} 的 AI/确认标记必须是布尔值。")
             if not isinstance(action["inputSchema"], dict) or not isinstance(action["resultSchema"], dict):
                 raise SystemExit(f"{action_label} 的输入输出 Schema 必须是对象。")

@@ -31,7 +31,7 @@
 - iframe 首屏隐藏系统与模块导航和外壳，使用灼见统一横向模块导航；独立打开时保留自身导航。业务内容默认 16px 边距，保留页面筛选和详情页签，不复制装饰性大留白。不得删除模板的首屏嵌入模式标记。
 - 发布前必须在 Manifest 登记受控 `presentation.moduleNavigationTheme`，并与本系统页面配色一致；换色时同步更新四个令牌。不得注入 CSS 或读取父页面 DOM。缺失或无效主题阻断本 Skill 的发布校验，但旧运行版本的业务入口不能因此中断。
 - 页面按钮跨模块/页面使用 `static/zhuojian-navigation.js`，先协商 `navigation.v1`；接入真实表单的 `isDirty`，不得把受理当作加载完成。不拼接平台内部路由或读取父页面 DOM；独立模式使用可信换码返回的受控入口重新鉴权，不复用旧模块会话。业务维护不需要 SaaS 服务器账号。
-- 每个 AI 页面必须在 Manifest 登记非空 `interactionAnchors`、默认锚点，并让本页所有 AI Action 唯一映射；业务 DOM 用同名 `data-zhuojian-anchor` 标记真实区域。使用 `static/zhuojian-assistant-presence.js` 协商 `assistant-presence.v1` 并在本 iframe 内绘制只读光标；只接受已登记锚点键，不接受父页面传入选择器、坐标、DOM、CSS 或业务参数，完整文字说明始终保留。
+- 声明 `interactionAnchors` 时提供默认锚点，引用当前页已登记的 Action，且同一操作至多映射一次；业务 DOM 用同名 `data-zhuojian-anchor` 标记真实区域。使用 `static/zhuojian-assistant-presence.js` 协商 `assistant-presence.v1` 并在本 iframe 内绘制只读光标；只接受已登记锚点键，不接受父页面传入选择器、坐标、DOM、CSS 或业务参数，完整文字说明始终保留。
 - 企业管理员只勾选业务能力，不配置通用范围。Action名称／说明讲清对象；新增/改边界必须实现固定策略，configurable新能力仅一项supportedScope。真实稳定部门业务可显式management/workspaces（无范围选项），SaaS逐Action计算D0+同角色追加部门，子系统不私算角色并集；新增默认D0且显式目标须获权，更新不转历史归属，无部门不回退all。共享库/个人owner/NAS敏感目录/通知边界不得假部门化。旧操作凭精确部署基线兼容，模块拆分不复制授权扩权。
 - 业务专用REST路由固定服务端app/module/page/action，require_file_action传expected_context；另一模块同operation的合法授权仍须拒绝。批量导入按实际新增/更新分别重核create/update范围，任一权限/版本冲突全批回滚，预览token不替代提交鉴权。
 - 前端必须做电脑端、手机端两套界面方案，分别设计、实现、预览和验收，不能只缩小电脑页面；两端共享导航数据、权限、业务逻辑和草稿状态，可复用组件或按需拆分视图，不强制同一 DOM。电脑端照顾鼠标/键盘和信息密度，手机端照顾触摸与单列；平板及连续宽度保持可用。

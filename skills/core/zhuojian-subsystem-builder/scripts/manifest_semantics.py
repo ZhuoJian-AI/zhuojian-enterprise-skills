@@ -291,10 +291,10 @@ def validate_proactive_check(value: object, page_action_keys: list, actions: dic
     key = value["actionKey"]
     action = actions.get(key)
     if (key not in page_action_keys or not isinstance(action, dict)
-            or action.get("operation") != "query" or action.get("aiEnabled") is not True
+            or action.get("operation") != "query"
             or action.get("requiresConfirmation") is not False
             or action.get("platformAiCapability") is not None):
-        return ["proactiveCheck 必须绑定本页 AI 可用、无确认、无 platformAiCapability 的只读 query"]
+        return ["proactiveCheck 必须绑定本页无确认、无 platformAiCapability 的只读 query"]
     schema = action.get("inputSchema")
     if (not isinstance(schema, dict) or schema.get("type") != "object"
             or schema.get("additionalProperties") is not False
@@ -323,10 +323,10 @@ def validate_global_check(value: object, page_action_keys: list, actions: dict) 
     key = value["actionKey"]
     action = actions.get(key)
     if (key not in page_action_keys or not isinstance(action, dict)
-            or action.get("operation") != "query" or action.get("aiEnabled") is not True
+            or action.get("operation") != "query"
             or action.get("requiresConfirmation") is not False
             or "platformAiCapability" in action):
-        return ["globalCheck 必须绑定本页 AI 可用、无确认、无 platformAiCapability 的只读 query"]
+        return ["globalCheck 必须绑定本页无确认、无 platformAiCapability 的只读 query"]
     if action.get("permissionPolicy") is None:
         return ["globalCheck 绑定 Action 必须声明 permissionPolicy"]
     schema = action.get("inputSchema")
@@ -418,8 +418,6 @@ def validate_manifest_semantics(manifest: object, *, require_semantics: bool) ->
         if require_semantics:
             action_meanings: dict[tuple[str, str], str] = {}
             for action_key, action in actions.items():
-                if not action.get("aiEnabled"):
-                    continue
                 operation = str(action.get("operation") or "")
                 meaning = re.sub(
                     r"\s+",
@@ -532,11 +530,11 @@ def validate_manifest_semantics(manifest: object, *, require_semantics: bool) ->
             ):
                 failures.append(f"{label} defaultQueryActionKey 未指向本页 query Action")
 
-            anchors = semantics.get("interactionAnchors")
+            anchors = semantics.get("interactionAnchors", [])
             anchor_keys: set[str] = set()
             mapped_actions: set[str] = set()
-            if not isinstance(anchors, list) or not anchors or len(anchors) > 100:
-                failures.append(f"{label} 缺少非空且有界的 aiSemantics.interactionAnchors")
+            if not isinstance(anchors, list) or len(anchors) > 100:
+                failures.append(f"{label} aiSemantics.interactionAnchors 必须是有界列表")
             else:
                 for anchor in anchors:
                     if not isinstance(anchor, dict) or set(anchor) != {
@@ -570,27 +568,16 @@ def validate_manifest_semantics(manifest: object, *, require_semantics: bool) ->
                             not isinstance(action_key, str)
                             or action_key not in page_action_keys
                             or action_key not in actions
-                            or not actions[action_key].get("aiEnabled")
                             or action_key in mapped_actions
                         ):
                             failures.append(
-                                f"{label} 交互锚点 {anchor_key} 必须唯一绑定本页 AI Action"
+                                f"{label} 交互锚点 {anchor_key} 必须唯一绑定本页 Action"
                             )
                             continue
                         mapped_actions.add(action_key)
             default_anchor = str(semantics.get("defaultInteractionAnchorKey") or "")
-            if not default_anchor or default_anchor not in anchor_keys:
+            if (anchor_keys or default_anchor) and default_anchor not in anchor_keys:
                 failures.append(f"{label} defaultInteractionAnchorKey 未指向本页交互锚点")
-            required_anchor_actions = {
-                action_key
-                for action_key in page_action_keys
-                if action_key in actions and actions[action_key].get("aiEnabled")
-            }
-            missing_anchor_actions = sorted(required_anchor_actions - mapped_actions)
-            if missing_anchor_actions:
-                failures.append(
-                    f"{label} 的 AI Action 未登记交互锚点：{', '.join(missing_anchor_actions)}"
-                )
 
         for action_key, action in actions.items():
             failures.extend(
@@ -659,12 +646,10 @@ def validate_manifest_semantics(manifest: object, *, require_semantics: bool) ->
                         )
                     if platform_ai.get("humanConfirmation") != "required":
                         failures.append(f"Action {action_key} 的平台 AI 结果必须人工确认")
-                    if action.get("operation") != "query" or not action.get("aiEnabled"):
+                    if action.get("operation") != "query":
                         failures.append(
-                            f"Action {action_key} 的平台 AI 能力必须是 AI 可用的 query"
+                            f"Action {action_key} 的平台 AI 能力必须是 query"
                         )
-            if not action.get("aiEnabled"):
-                continue
             # v2.4 remains a maintained compatibility contract.  The closed
             # schemas, bounded queries and dataset export shape are new v2.5
             # requirements and must not silently turn a Skill update into a

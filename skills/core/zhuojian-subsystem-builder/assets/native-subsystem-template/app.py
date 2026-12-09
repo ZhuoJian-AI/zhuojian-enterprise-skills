@@ -2183,10 +2183,7 @@ def events(after: int = 0, limit: int = 100, authorization: str | None = Header(
 @app.post("/api/integration/actions/{action_key}")
 async def invoke_action(action_key: str, request: Request, authorization: str | None = Header(default=None)):
     action = ACTIONS.get(action_key)
-    # Platform filtering is not an authorization boundary.  The module must
-    # independently enforce the Manifest AI switch even if a stale or forged
-    # catalog produced an otherwise valid short-lived Action JWT.
-    if action is None or action.get("aiEnabled") is not True:
+    if action is None:
         raise HTTPException(404, "Action not found")
     claims = decode_jwt(bearer(authorization), "zhuojian-action")
     body = await request.json()

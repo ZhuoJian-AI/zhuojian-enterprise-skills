@@ -93,7 +93,7 @@ def test_global_interval_default_does_not_mutate_manifest():
 
 
 @pytest.mark.parametrize(("field", "value"), [
-    ("operation", "update"), ("aiEnabled", False), ("aiEnabled", 1),
+    ("operation", "update"),
     ("requiresConfirmation", True), ("requiresConfirmation", None),
     ("platformAiCapability", None),
 ])

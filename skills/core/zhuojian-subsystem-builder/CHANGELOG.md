@@ -1,5 +1,9 @@
 # 更新记录
 
+## 1.1.81 - 2026-12-09
+
+- 模板和验证器统一网页与插件 Action 授权，兼容旧 `aiEnabled`，交互锚点校验引用归属。
+
 ## 1.1.80 - 2026-12-08
 
 - 在 `runtime_admin.issue_certificate` 真实失败点输出脱敏后的结构化证书诊断行 `[zhuojian-cert-error] stage=certificate_issuance mode=<mode> domain=<host>`（仅从实际失败输出提取到 4xx/5xx 时附带 `http_status=<code>`），便于研发网关精准归类证书失败而非误判为应用源码错误。

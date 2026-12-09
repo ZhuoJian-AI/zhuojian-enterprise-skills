@@ -16,7 +16,7 @@
 ```
 
 - `anchorKey` 是页面内稳定语义标识，不是选择器；同页不可重复。
-- 每个本页 `aiEnabled` Action 必须恰好出现在一个锚点的 `actionKeys` 中。锚点不能绑定未登记、未启用或其他页面的 Action。
+- 锚点引用必须是当前页已登记的 Action，同一 Action 至多映射到一个锚点。未映射的操作依照本人业务授权执行。
 - `defaultInteractionAnchorKey` 必须引用本页锚点，供导航和无更细目标时使用。
 - 业务 DOM 用 `data-zhuojian-anchor="order_results"` 标记真实区域。一个页面可登记多个区域，但不得为每行数据生成无界 Manifest 锚点；具体记录仍由文字说明和业务上下文表达。
 - 显示名称、DOM 位置、尺寸和颜色由子系统决定。只允许通过子系统自己的 `--zhuojian-ai-presence-color` 等本地样式适配，不把任意 CSS 交给 SaaS。

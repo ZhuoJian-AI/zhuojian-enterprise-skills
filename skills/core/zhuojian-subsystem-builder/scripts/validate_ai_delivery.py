@@ -122,8 +122,6 @@ def _bindings(items: list, modules: dict, path: str, checks: _Checks) -> None:
             continue
         if not isinstance(page.get("actionKeys"), list) or action_key not in page["actionKeys"]:
             checks.error(item_path, "Action is not registered in this page.actionKeys")
-        if action.get("aiEnabled") is not True:
-            checks.error(item_path, "Action must have aiEnabled=true")
         operation = action.get("operation")
         private_draft = False
         if "privateDraft" in item:

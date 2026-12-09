@@ -73,7 +73,7 @@ def main() -> int:
         return 0
     created = call(
         urljoin(api, f"organizations/{args.organization_id}/applications"), admin_token, "POST",
-        {"name": discovery["suggested_name"], "slug": discovery["suggested_slug"], "entry_url": discovery["entry_url"], "display_mode": "embedded", "is_active": True, "assistant_enabled": True},
+        {"name": discovery["suggested_name"], "slug": discovery["suggested_slug"], "entry_url": discovery["entry_url"], "display_mode": "embedded", "is_active": True},
     )
     app_id = created["id"]
     call(urljoin(api, f"applications/{app_id}/integration"), admin_token, "PUT", {
