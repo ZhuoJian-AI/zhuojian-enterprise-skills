@@ -1744,6 +1744,287 @@ def frozen_git_context(project: Path, commit: str) -> Iterator[Path]:
         yield context
 
 
+def project_compose(context: Path) -> tuple[dict, str] | None:
+    """Read the optional multi-container release from committed project bytes."""
+    source = next((context / name for name in ("compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml")
+                   if (context / name).is_file()), None)
+    if source is None:
+        return None
+    import yaml
+
+    try:
+        config = yaml.safe_load(source.read_bytes())
+    except yaml.YAMLError:
+        raise AdminError("compose.yaml could not be parsed") from None
+    if not isinstance(config, dict) or not isinstance(config.get("services"), dict) or not config["services"]:
+        raise AdminError("compose.yaml needs a services mapping")
+    services = config["services"]
+    primary = config.get("x-zhuojian-app")
+    if len(services) == 1 and primary is None:
+        return None  # Existing single-container and standard-app releases.
+    if primary is None:
+        primary = next((name for name in ("app", "web") if name in services), None)
+    if primary is None:
+        exposed = [name for name, service in services.items() if isinstance(service, dict) and service.get("ports")]
+        if len(exposed) == 1:
+            primary = exposed[0]
+    if not isinstance(primary, str) or primary not in services:
+        raise AdminError("compose.yaml must identify the ingress service with x-zhuojian-app")
+    # Compose executes with the Runtime's Docker privileges. Resolve only
+    # committed build paths and deny references to the host or foreign stacks.
+    if set(config) & {"include", "configs", "secrets", "models"}:
+        raise AdminError("compose.yaml must keep its services and resources inside this project")
+    if any(isinstance(service, dict) and primary in (service.get("depends_on") or ())
+           for name, service in services.items() if name != primary):
+        raise AdminError("compose.yaml sidecars cannot depend on the ingress service")
+    for field in ("networks", "volumes"):
+        resources = config.get(field) or {}
+        if not isinstance(resources, dict):
+            raise AdminError(f"compose.yaml has invalid project {field}")
+        for name, resource in resources.items():
+            if not re.fullmatch(r"[A-Za-z0-9_.-]+", str(name)):
+                raise AdminError(f"compose.yaml has an invalid {field} name")
+            if resource and (not isinstance(resource, dict) or
+                             set(resource) & {"external", "name", "driver_opts", "driver", "ipam", "enable_ipv4", "enable_ipv6"}):
+                raise AdminError(f"compose.yaml {field} must be project-scoped and use the local Docker driver")
+    for name, service in services.items():
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", str(name)) or not isinstance(service, dict):
+            raise AdminError("compose.yaml has an invalid service name or definition")
+        forbidden = ("privileged", "network_mode", "pid", "ipc", "uts", "userns_mode", "devices", "device_cgroup_rules",
+                     "cap_add", "security_opt", "volumes_from", "container_name", "use_api_socket", "extends",
+                     "provider", "label_file", "credential_spec", "cgroup_parent", "runtime",
+                     "configs", "secrets", "models", "gpus", "links", "external_links", "post_start", "pre_stop")
+        if any(service.get(key) for key in forbidden):
+            raise AdminError("compose.yaml service requests a host-level or external resource")
+        sources = service.get("env_file") or []
+        if isinstance(sources, str):
+            sources = [sources]
+        if not isinstance(sources, list):
+            raise AdminError("compose.yaml has invalid env_file entries")
+        local_files = []
+        for source in sources:
+            entry = {"path": source} if isinstance(source, str) else source
+            if not isinstance(entry, dict) or set(entry) - {"path", "format", "required"}:
+                raise AdminError("compose.yaml has invalid env_file entries")
+            target = compose_source_path(context, entry.get("path"))
+            if target.is_file():
+                local_files.append({**entry, "path": target.relative_to(context).as_posix()})
+            elif entry.get("required", True):
+                raise AdminError("compose.yaml references a missing committed env_file")
+        if sources or "env_file" in service:
+            service["env_file"] = local_files
+        for mount in service.get("volumes") or ():
+            if isinstance(mount, str):
+                parts = mount.split(":")
+                volume = parts[0] if len(parts) > 1 else None
+                safe = volume is None or volume in (config.get("volumes") or {})
+            else:
+                safe = (isinstance(mount, dict) and mount.get("type") in {"volume", "tmpfs"}
+                        and (not mount.get("source") or mount["source"] in (config.get("volumes") or {})))
+            if not safe:
+                raise AdminError("compose.yaml must use project-owned named volumes or tmpfs")
+        build = service.get("build")
+        if isinstance(build, str):
+            build = service["build"] = {"context": build}
+        if build is not None:
+            if not isinstance(build, dict) or set(build) & {"additional_contexts", "entitlements", "ssh", "secrets", "tags", "network", "privileged", "cache_to", "cache_from", "outputs"}:
+                raise AdminError("compose.yaml build must use an isolated project context")
+            directory = compose_source_path(context, build.get("context", "."))
+            dockerfile = build.get("dockerfile", "Dockerfile")
+            compose_source_path(context, dockerfile, base=directory)
+        elif not service.get("image"):
+            raise AdminError("compose.yaml service requires image or build")
+    ports = services[primary].get("ports") or []
+    port = ports[0] if ports else 8000
+    if isinstance(port, dict):
+        port = port.get("target")
+    elif isinstance(port, str):
+        port = port.rsplit(":", 1)[-1].removesuffix("/tcp")
+    try:
+        port = int(config.get("x-zhuojian-app-port", port))
+    except (TypeError, ValueError):
+        raise AdminError("compose.yaml needs a numeric application container port") from None
+    if not 1 <= port <= 65535:
+        raise AdminError("compose.yaml application container port is out of range")
+    config["x-zhuojian-app-port"] = port
+    return config, primary
+
+
+def compose_source_path(context, value, *, base=None):
+    if not isinstance(value, str) or Path(value).is_absolute() or "$" in value:
+        raise AdminError("compose.yaml paths must stay in the committed project")
+    path = ((base or context) / value).resolve()
+    if not path.is_relative_to(context):
+        raise AdminError("compose.yaml paths must stay in the committed project")
+    return path
+
+
+def compose_plan_path(release, commit, paths):
+    return release_path(release["applicationSlug"], paths).parent / f"compose-{commit}.json"
+
+
+def compose_project_name(release, profile):
+    identity = f"{profile['organizationId']}:{release['applicationSlug']}"
+    return "zj-app-" + hashlib.sha256(identity.encode()).hexdigest()[:24]
+
+
+def compose_command(config, release, profile, *arguments, context=None):
+    # The generated file carries the project definition. Keep the local env
+    # file in Docker's input boundary and exclude CLI output containing values.
+    with tempfile.TemporaryDirectory() as temporary:
+        path = Path(temporary) / "compose.json"
+        atomic_json(path, config, 0o600)
+        result = subprocess.run(
+            ["docker", "compose", "--project-name", compose_project_name(release, profile),
+             "--project-directory", str(context or temporary), "--env-file", release["envFile"],
+             "-f", str(path), *arguments],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+        )
+        if result.returncode:
+            raise AdminError(f"compose.yaml {arguments[0]} failed (exit {result.returncode})")
+
+
+def build_project_release(project, commit, image, release, profile, paths):
+    slug = release["applicationSlug"]
+    with frozen_git_context(project, commit) as context:
+        spec = project_compose(context)
+        if spec is None:
+            run(["docker", "build", *managed_labels(slug, profile), "--label", f"com.zhuojian.commit={commit}",
+                 "--tag", image, str(context)])
+            return
+        config, primary = spec
+        labels = dict(item.split("=", 1) for item in managed_labels(slug, profile) if item != "--label")
+        builds = []
+        for name, service in config["services"].items():
+            service.pop("profiles", None)
+            service.pop("ports", None)
+            for entry in service.get("env_file", []):
+                data = (context / entry["path"]).read_bytes()
+                target = compose_plan_path(release, commit, paths).parent / f"compose-env-{hashlib.sha256(data).hexdigest()}"
+                atomic_write(target, data, 0o600)
+                entry["path"] = str(target)
+            service["labels"] = labels if name != primary else {**labels, "com.zhuojian.commit": commit}
+            service["security_opt"] = ["no-new-privileges:true"]
+            if name != primary:
+                service["labels"] = {**labels, "com.zhuojian.compose-sidecar": compose_project_name(release, profile)}
+            if "build" not in service:
+                if name == primary:
+                    source_image = service["image"]
+                    if not isinstance(source_image, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/:@-]+", source_image):
+                        raise AdminError("compose.yaml image-only ingress needs a literal image reference")
+                    if run(["docker", "image", "inspect", source_image], check=False).returncode:
+                        run(["docker", "pull", source_image])
+                    run(["docker", "tag", source_image, image])
+                else:
+                    continue
+            else:
+                builds.append(name)
+            service["image"] = image if name == primary else f"{image.rsplit(':', 1)[0]}-services/{name.lower()}:{commit}"
+        if builds:
+            compose_command(config, release, profile, "build", *builds, context=context)
+        for service in config["services"].values():
+            service.pop("build", None)
+        atomic_json(compose_plan_path(release, commit, paths), {"definition": config, "primary": primary}, 0o600)
+
+
+def project_sidecars(release, profile, *, running=False):
+    namespace = compose_project_name(release, profile)
+    return run(["docker", "ps", *([] if running else ["-a"]), "-q",
+                "--filter", f"label=com.zhuojian.compose-sidecar={namespace}"]).stdout.splitlines()
+
+
+def project_compose_volumes(release, profile):
+    namespace = compose_project_name(release, profile)
+    names = run(["docker", "volume", "ls", "-q", "--filter", f"label=com.docker.compose.project={namespace}"]).stdout.splitlines()
+    if not names:
+        return {}
+    volumes = json.loads(run(["docker", "volume", "inspect", *names]).stdout)
+    result = {}
+    for volume in volumes:
+        labels = volume.get("Labels") or {}
+        name = labels.get("com.docker.compose.volume")
+        if (volume.get("Driver") != "local" or volume.get("Options")
+                or labels.get("com.docker.compose.project") != namespace
+                or not re.fullmatch(r"[A-Za-z0-9_.-]+", name or "") or name in {".", ".."}):
+            raise AdminError("refusing a Compose volume outside the project")
+        path = Path(volume["Mountpoint"])
+        assert_directory(path)
+        if volume["Name"] != f"{namespace}_{name}" or path.name != "_data" or path.parent.name != volume["Name"]:
+            raise AdminError("Compose volume path does not match the project")
+        result[name] = path
+    return result
+
+
+def stop_project_sidecars(release, profile):
+    if names := project_sidecars(release, profile, running=True):
+        run(["docker", "stop", *names])
+
+
+def start_project_sidecars(release, commit, profile, paths):
+    path = compose_plan_path(release, commit, paths)
+    if not path.is_file():
+        return None
+    plan = json.loads(read_secure_application_env(path))
+    config, primary = plan["definition"], plan["primary"]
+    network_names = {name for service in config["services"].values() for name in (service.get("networks") or ["default"])}
+    networks = config.setdefault("networks", {}) or {}
+    config["networks"] = networks
+    for network in network_names:
+        bridge = "zjc-" + hashlib.sha256(f"{compose_project_name(release, profile)}:{network}".encode()).hexdigest()[:11]
+        networks[network] = {**(networks.get(network) or {}), "enable_ipv6": False,
+                             "driver_opts": {"com.docker.network.bridge.name": bridge}}
+        rule = ["DOCKER-USER", "-i", bridge, "-d", "47.98.51.4/32", "-j", "DROP"]
+        if run(["iptables", "-w", "5", "-C", *rule], check=False).returncode:
+            run(["iptables", "-w", "5", "-I", *rule])
+    sidecars = [name for name in config["services"] if name != primary]
+    if sidecars:
+        compose_command(config, release, profile, "up", "--detach", "--no-build", *sidecars)
+    return config, primary
+
+
+def compose_primary(name, release, commit, profile, paths, attachments, rotation):
+    if (stack := start_project_sidecars(release, commit, profile, paths)) is None:
+        return False
+    config, primary = stack
+    service = config["services"][primary]
+    service["restart"] = "unless-stopped"
+    service["cap_drop"] = ["ALL"]
+    service["ports"] = [f"127.0.0.1:{release['port']}:{config['x-zhuojian-app-port']}"]
+    service["env_file"] = [*service.get("env_file", []), {"path": release["envFile"], "format": "raw"}]
+
+    def target(mount):
+        if isinstance(mount, dict):
+            return mount.get("target")
+        parts = mount.split(":")
+        return parts[1] if len(parts) > 1 else parts[0]
+
+    mounts = [mount for mount in service.get("volumes", []) if target(mount) != "/run/zhuojian"]
+    if not any(target(mount) == "/data" for mount in mounts):
+        mounts.append({"type": "bind", "source": release["dataDir"], "target": "/data"})
+    mounts.append({"type": "bind", "source": str(paths.state.parent), "target": "/run/zhuojian", "read_only": True})
+    service["volumes"] = mounts
+    if rotation is not None:
+        service["labels"]["com.zhuojian.storage-rotation"] = validate_storage_rotation_operation_id(rotation)
+    external = [item["name"] for item in attachments]
+    if validate_storage_mode(release.get("storageMode", LOCAL_STORAGE_MODE)) == OSS_STORAGE_MODE:
+        storage_env = ensure_storage_identity(release["applicationSlug"], profile, paths)
+        if str(storage_env) != release["storageEnvFile"]:
+            raise AdminError("release storage environment differs from the application identity")
+        service["env_file"].append({"path": str(storage_env), "format": "raw"})
+        external.append(release["storageNetwork"])
+    connections = service.get("networks") or ["default"]
+    service["networks"] = dict.fromkeys(connections) if isinstance(connections, list) else connections
+    for index, network in enumerate(external):
+        alias = f"zj_runtime_{index}"
+        while alias in config["networks"]:
+            alias += "_"
+        config["networks"][alias] = {"external": True, "name": network}
+        service["networks"][alias] = None
+    compose_command(config, release, profile, "run", "--detach", "--no-deps", "--name", name, "--use-aliases",
+                    "--service-ports", primary)
+    return True
+
+
 def managed_labels(slug: str, profile: dict[str, Any]) -> list[str]:
     return [
         "--label", f"com.zhuojian.managed-by={MANAGED_BY}",
@@ -2492,6 +2773,8 @@ def start_container(
     if not paths.state.exists():
         write_disk_state(disk_state(paths), paths)
     verify_upload_lock(paths)
+    if compose_primary(name, release, commit, profile, paths, attachments, storage_rotation_operation_id):
+        return
     command = [
         "docker", "run", "--detach", "--name", name, "--restart", "unless-stopped",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
@@ -2795,6 +3078,9 @@ def recover_pending_release_switch(
     )
     if had_existing:
         assert isinstance(previous_commit, str) and isinstance(previous_image, str)
+        if compose_plan_path(release, target_commit, paths).is_file():
+            stop_project_sidecars(release, profile)
+        start_project_sidecars(release, previous_commit, profile, paths)
         if rollback is not None:
             assert_container_release_identity(rollback, previous_commit, previous_image)
             if canonical_state is not None:
@@ -2822,6 +3108,8 @@ def recover_pending_release_switch(
         if canonical_state is not None:
             assert_container_release_identity(canonical_state, target_commit, target_image)
             run(["docker", "rm", "--force", canonical])
+        if compose_plan_path(release, target_commit, paths).is_file():
+            stop_project_sidecars(release, profile)
 
     if had_existing:
         wait_for_health(release["port"], release["hostname"], marker["healthTimeout"])
@@ -2974,13 +3262,7 @@ def cmd_deploy(args: argparse.Namespace, paths: Paths = PATHS) -> dict[str, Any]
             wait_for_health(release["port"], release["hostname"], timeout=10)
             pin_release_commit(project, recorded_identity[0])
         pin_release_commit(project, commit)
-        with frozen_git_context(project, commit) as build_context:
-            run([
-                "docker", "build", "--label", f"com.zhuojian.managed-by={MANAGED_BY}",
-                "--label", f"com.zhuojian.enterprise={profile['enterpriseKey']}",
-                "--label", f"com.zhuojian.application={slug}",
-                "--label", f"com.zhuojian.commit={commit}", "--tag", image, str(build_context),
-            ])
+        build_project_release(project, commit, image, release, profile, paths)
         validated_network_attachments(slug, profile, paths)
         old_nginx = read_optional_plain(nginx_path)
         marker = create_release_switch_marker(
@@ -3584,6 +3866,7 @@ def recover_pending_backup(release: dict[str, Any], profile: dict[str, Any], pat
     assert actual is not None and current is not None
     assert_container_release_identity(actual, *current)
     if marker["wasRunning"]:
+        start_project_sidecars(release, current[0], profile, paths)
         if not actual["running"]:
             run(["docker", "start", canonical])
         wait_for_health(release["port"], release["hostname"])
@@ -3627,6 +3910,7 @@ def backup_one(
     temp = Path(temp_name)
     source_temp = Path(tempfile.mkdtemp(prefix=".backup-source-", dir=app_backup))
     maintenance_started = False
+    compose = compose_plan_path(release, release["current"]["commit"], paths)
     try:
         source = backup_git_repository(Path(release["projectDir"]), release["current"]["commit"], source_temp / "repository.bundle")
         if was_running:
@@ -3639,6 +3923,10 @@ def backup_one(
             maintenance_started = True
             replace_nginx(Path(release["nginxConfig"]), maintenance_nginx_text(slug, release, profile, paths))
             run(["docker", "stop", "--time", "30", canonical])
+        volumes = {}
+        if compose.is_file():
+            stop_project_sidecars(release, profile)
+            volumes = project_compose_volumes(release, profile)
         archived_release = copy.deepcopy(release)
         marker = archived_release.pop("releaseSwitch", None)
         backup_marker = archived_release.pop("backupMaintenance", None)
@@ -3650,6 +3938,8 @@ def backup_one(
             atomic_write(source_temp / "nginx.conf", nginx, 0o600)
         with tarfile.open(temp, "w:gz", format=tarfile.PAX_FORMAT) as bundle:
             bundle.add(data_dir, arcname="data", recursive=True)
+            for name, path in volumes.items():
+                bundle.add(path, arcname=f"compose-volumes/{name}", recursive=True)
             bundle.add(source_temp / "release.json", arcname="config/release.json", recursive=False)
             bundle.add(Path(release["envFile"]), arcname="config/app.env", recursive=False)
             if nginx is not None:
@@ -3859,6 +4149,10 @@ def cmd_preflight(args: argparse.Namespace, paths: Paths = PATHS) -> dict[str, A
         verify_upload_lock(paths)
         names = expected_names(slug, profile, paths)
         commit = selected_git_commit(Path(names["projectDir"]), getattr(args, "source_commit", None))
+        with frozen_git_context(Path(names["projectDir"]), commit) as context:
+            spec = project_compose(context)
+        if spec and run(["docker", "compose", "version"], check=False).returncode:
+            raise AdminError("compose.yaml deployment requires Docker Compose on this Runtime")
         state = disk_state(paths)
         conflicts: list[str] = []
         record = release_path(slug, paths)
@@ -3896,6 +4190,7 @@ def cmd_preflight(args: argparse.Namespace, paths: Paths = PATHS) -> dict[str, A
         "applicationSlug": slug,
         "hostname": names["hostname"],
         "sourceCommit": commit,
+        **({"composeServices": sorted(spec[0]["services"])} if spec else {}),
         "expectedCurrentCommit": current_commit or "none",
         "deploymentMode": "controlled-maintenance" if current_commit else "initial",
         "disk": state,
@@ -4011,16 +4306,21 @@ def cmd_project_service(args: argparse.Namespace, paths: Paths = PATHS) -> dict[
                 atomic_json(record, release)
             if container["running"]:
                 run(["docker", "stop", name])
+            if compose_plan_path(release, commit, paths).is_file():
+                stop_project_sidecars(release, profile)
         else:
             if not container["running"]:
                 if not release.get("developerOffline"):
                     raise AdminError("no project offline record; refusing to start an independently stopped service")
+                start_project_sidecars(release, commit, profile, paths)
                 run(["docker", "start", name])
             try:
                 wait_for_health(release["port"], release["hostname"])
             except AdminError:
                 if release.get("developerOffline") or not container["running"]:
                     run(["docker", "stop", name])
+                    if compose_plan_path(release, commit, paths).is_file():
+                        stop_project_sidecars(release, profile)
                 raise
             if release.pop("developerOffline", None):
                 atomic_json(record, release)
