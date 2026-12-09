@@ -158,7 +158,7 @@
     "aiSemantics": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["purpose", "primaryEntities", "fieldSemantics", "supportedIntents", "relatedPages", "businessTerms", "defaultQueryActionKey", "interactionAnchors", "defaultInteractionAnchorKey"],
+      "required": ["purpose", "primaryEntities", "fieldSemantics", "supportedIntents", "relatedPages", "businessTerms", "defaultQueryActionKey"],
       "properties": {
         "purpose": {"type": "string", "minLength": 1, "maxLength": 2000},
         "primaryEntities": {"type": "array", "minItems": 1, "maxItems": 20, "uniqueItems": true, "items": {"$ref": "#/$defs/stableKey"}},
@@ -245,13 +245,13 @@
     },
     "action": {
       "type": "object", "additionalProperties": true,
-      "required": ["actionKey", "name", "description", "operation", "aiEnabled", "requiresConfirmation", "inputSchema", "resultSchema"],
+      "required": ["actionKey", "name", "description", "operation", "requiresConfirmation", "inputSchema", "resultSchema"],
       "properties": {
         "actionKey": {"$ref": "#/$defs/stableKey"},
         "name": {"type": "string", "minLength": 1, "maxLength": 120},
         "description": {"type": "string", "minLength": 1, "maxLength": 1000},
         "operation": {"enum": ["query", "create", "update", "delete", "export", "approve"]},
-        "aiEnabled": {"type": "boolean"}, "requiresConfirmation": {"type": "boolean"},
+        "aiEnabled": {"type": "boolean", "default": true, "description": "Legacy metadata. Access follows the current business grant."}, "requiresConfirmation": {"type": "boolean"},
         "employeeDirectory": {"type": "boolean", "description": "Opt in to authorized employee selection for this create/update Action; never grants access by itself"},
         "messageDelivery": {"type": "boolean", "description": "Opt in to platform-owned confirmed delivery; requires a create Action, employeeDirectory and requiresConfirmation"},
         "permissionPolicy": {

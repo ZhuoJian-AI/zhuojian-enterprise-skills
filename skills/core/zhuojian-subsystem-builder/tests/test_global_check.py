@@ -93,7 +93,7 @@ def test_global_interval_default_does_not_mutate_manifest():
 
 
 @pytest.mark.parametrize(("field", "value"), [
-    ("operation", "update"), ("aiEnabled", False), ("aiEnabled", 1),
+    ("operation", "update"),
     ("requiresConfirmation", True), ("requiresConfirmation", None),
     ("platformAiCapability", None),
 ])
@@ -162,16 +162,17 @@ def test_global_result_schema_must_declare_bounded_assistant_check_v1(mutation):
     assert any("globalCheck resultSchema" in error for error in errors(payload))
 
 
-def test_global_check_does_not_exempt_unrelated_query_from_limit():
+def test_global_check_does_not_exempt_invalid_declared_query_limit():
     payload = fixture()
     second = copy.deepcopy(action(payload))
     second["actionKey"] = "records.other_query"
     second["name"] = "其他查询"
     second["description"] = "另一项与跨页面检查不同的合成查询。"
+    second["inputSchema"]["properties"]["limit"] = {"type": "integer", "maximum": 501}
     payload["modules"][0]["actions"].append(second)
     page(payload)["actionKeys"].append(second["actionKey"])
     page(payload)["aiSemantics"]["interactionAnchors"][0]["actionKeys"].append(second["actionKey"])
-    assert any("records.other_query 必须提供" in error and "limit" in error for error in errors(payload))
+    assert any("records.other_query limit 必须" in error for error in errors(payload))
 
 
 def test_same_global_action_cannot_be_registered_on_two_pages():

@@ -557,17 +557,22 @@ class ActionRouteTests(unittest.TestCase):
         rebound = self.post_integration("create", changed)
         self.assertEqual(rebound.status_code, 409, rebound.text)
 
-    def test_ai_disabled_action_is_enforced_by_the_module(self):
+    def test_business_action_ignores_legacy_ai_flag(self):
         action = self.actions["query"]
-        previous = action.get("aiEnabled")
-        action["aiEnabled"] = False
+        previous = dict(action)
         try:
-            body = self.action_body("query", uuid4().hex, {})
-            response = self.post_integration("query", body)
+            for flag in (False, True, None):
+                with self.subTest(flag=flag):
+                    if flag is None:
+                        action.pop("aiEnabled", None)
+                    else:
+                        action["aiEnabled"] = flag
+                    body = self.action_body("query", uuid4().hex, {})
+                    response = self.post_integration("query", body)
+                    self.assertEqual(response.status_code, 200, response.text)
         finally:
-            action["aiEnabled"] = previous
-
-        self.assertEqual(response.status_code, 404, response.text)
+            action.clear()
+            action.update(previous)
 
     def test_role_scope_and_dynamic_action_parameter_shapes_are_enforced(self):
         denied = self.post_integration(

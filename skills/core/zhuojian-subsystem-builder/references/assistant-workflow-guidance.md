@@ -44,11 +44,11 @@ guide/step 稳定键只允许小写字母、数字、点、下划线和短横线
 {"proactiveCheck":{"actionKey":"records.check","intervalSeconds":90}}
 ```
 
-只接受 `actionKey` 和可选 `intervalSeconds`；后者为 60..600 整数，省略为 90。绑定本页已存在、`aiEnabled=true`、`operation=query`、`requiresConfirmation=false` 且无 `platformAiCapability` 的 Action。其实现不得写业务状态、发通知、触发模型或调用任意 URL；不能靠标成 query 隐藏副作用。
+只接受 `actionKey` 和可选 `intervalSeconds`；后者为 60..600 整数，省略为 90。绑定本页已存在、`operation=query`、`requiresConfirmation=false` 且无 `platformAiCapability` 的 Action。其实现不得写业务状态、发通知、触发模型或调用任意 URL；不能靠标成 query 隐藏副作用。
 
 `inputSchema` 根必须为封闭对象，只声明必填 `context`，即 `required:["context"]`、`properties:{"context":{"type":"object",...}}`。SaaS 固定传入 `params={"context":<经校验的当前业务上下文>}`；上下文只含现有 `route/entity_type/entity_id/filters/selection/data_version`，缺失不补造。身份、数据范围和授权来自签名身份，不来自这些参数；业务服务按当前用户重新过滤。上下文是定位线索，不是已经验证的业务事实。
 
-这个已合法登记的专用检查不需要额外顶层 `limit`，结果本身受三条建议上限约束。其他普通 v2.5 查询仍须提供 `limit` 上限 ≤500；不得借本声明放开一般查询。子系统内部扫描、返回大小、超时和资源消耗仍须有界。
+这个检查只接收 `context`，结果最多包含三条建议。普通 v2.5 查询可按业务需要声明整数 `limit`，声明时 `maximum` 不超过 500。导出必须声明同样上限的整数 `limit`。子系统继续控制实际扫描范围、返回大小和资源消耗。
 
 真实成功结果放在 Action `result.assistantCheck`：
 
@@ -83,7 +83,7 @@ guide/step 稳定键只允许小写字母、数字、点、下划线和短横线
 
 只接受 `actionKey` 和可选 `intervalSeconds`；后者为 60..3600 整数，省略为 300。同一应用的同一 Action 只能由一个页面声明为 `globalCheck`，避免重复轮询。该页面是授权和业务含义的登记锚点，**不是当前浏览器页面**；SaaS 从生效 Manifest 发现它，按当前员工、企业、应用、模块、该登记页面、Action、管理员停用状态和 `authEpoch` 逐次核权。子系统在 Action JWT 的同一员工及 `effectiveDataScope` 内再次过滤业务记录，不能用事件 payload、页面缓存或管理员身份推断谁该收到提醒。未获权的检查不暴露标题、数量、摘要或实体引用。建议的实际展示位置和去重由 SaaS 全局外壳管理，不要求员工先进入模块或手动开启当前页开关。
 
-所绑定 Action 必须已经在本页 `actionKeys`、所属模块 `actions` 中真实存在，且为 `operation=query`、`aiEnabled=true`、`requiresConfirmation=false`，不得声明 `platformAiCapability`。它只读业务数据，不写状态、不发送通知、不调用模型、不访问任意 URL。新建 Action 还须声明并实际执行 [操作权限与记录归属](action-permission-scopes.md) 中适用的 `permissionPolicy`；安全边界不能只由 Manifest 标签证明。该 Action 的 `inputSchema` 必须精确接受以下固定参数，不得要求当前 route、实体、筛选、选中项、用户 ID、自由 URL 或模型生成参数：
+所绑定 Action 必须已经在本页 `actionKeys`、所属模块 `actions` 中真实存在，且为 `operation=query`、`requiresConfirmation=false`，不得声明 `platformAiCapability`。它只读业务数据，不写状态、不发送通知、不调用模型、不访问任意 URL。新建 Action 还须声明并实际执行 [操作权限与记录归属](action-permission-scopes.md) 中适用的 `permissionPolicy`；安全边界不能只由 Manifest 标签证明。该 Action 的 `inputSchema` 必须精确接受以下固定参数，不得要求当前 route、实体、筛选、选中项、用户 ID、自由 URL 或模型生成参数：
 
 ```json
 {

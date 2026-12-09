@@ -23,7 +23,7 @@ def manifest():
             "moduleKey": "review",
             "pages": [{"pageKey": "items", "actionKeys": ["check", "revise"]}],
             "actions": [
-                {"actionKey": "check", "operation": "query", "aiEnabled": True, "requiresConfirmation": False},
+                {"actionKey": "check", "operation": "query", "aiEnabled": False, "requiresConfirmation": False},
                 {"actionKey": "revise", "operation": "update", "aiEnabled": True, "requiresConfirmation": True},
             ],
         }],
@@ -194,12 +194,16 @@ class DeliveryValidationTests(unittest.TestCase):
         app["modules"][0]["pages"][0]["actionKeys"] = ["check"]
         self.assertTrue(MODULE.validate_delivery(delivery(), app))
 
-    def test_disabled_or_truthy_not_boolean_ai_action_is_rejected(self):
-        for enabled in (False, "true", 1, None):
-            with self.subTest(enabled=enabled):
+    def test_legacy_ai_flag_does_not_gate_delivery(self):
+        for flag in (False, True, None):
+            with self.subTest(flag=flag):
                 app = manifest()
-                app["modules"][0]["actions"][0]["aiEnabled"] = enabled
-                self.assertTrue(MODULE.validate_delivery(delivery(), app))
+                action = app["modules"][0]["actions"][0]
+                if flag is None:
+                    action.pop("aiEnabled", None)
+                else:
+                    action["aiEnabled"] = flag
+                self.assertEqual([], MODULE.validate_delivery(delivery(), app))
 
     def test_all_assisted_mutations_require_real_confirmation_metadata(self):
         for operation in ("create", "update", "delete", "approve"):

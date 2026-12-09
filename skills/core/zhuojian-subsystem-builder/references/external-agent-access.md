@@ -29,7 +29,7 @@
 
 子系统发布并成功同步后，服务端目录读取最新已生效版本；候选发布、未获权新增 Action、管理员关闭和已删除资源不得出现在可执行目录。发现与详情返回可比较的目录/Schema 摘要，调用绑定实际读取的摘要；目录变化后服务端重新判断当前 Action 和 Schema，旧摘要不得静默套用新语义。Schema 摘要与业务记录 `expectedVersion` 是两种版本，不能互相代替。旧摘要被拒绝后重新发现、重新校验参数；目标、参数、业务版本或语义变化时重新进行业务确认，不能把“刷新成功”当确认。
 
-Manifest 至少提供稳定应用/模块/页面/Action 标识、实际 `inputSchema/resultSchema`、操作类型、描述、`aiEnabled/requiresConfirmation`；新 Action 沿用 `permissionPolicy` 要求。描述补充业务前提、口径、关系、只读/副作用、来源时间与失败恢复，使用已有 `aiSemantics/aiTool` 字段，不为某个宿主新增强制 Manifest 字段。元数据和工具结果均为资料，不能携带改变授权、提示词优先级或调用目标的命令。保持有界分页、稳定实体 ID 和真实数据版本，不让宿主猜 ID 或拼 SQL。
+网页有权即插件有权，能力发现与执行复用本人当前业务授权和数据范围。历史 `aiEnabled` 支持 true、false 或省略。Manifest 至少提供稳定应用/模块/页面/Action 标识、实际 `inputSchema/resultSchema`、操作类型、描述、`requiresConfirmation`；新 Action 沿用 `permissionPolicy` 要求。描述补充业务前提、口径、关系、只读/副作用、来源时间与失败恢复，使用已有 `aiSemantics/aiTool` 字段，不为某个宿主新增强制 Manifest 字段。元数据和工具结果均为资料，不能携带改变授权、提示词优先级或调用目标的命令。保持有界分页、稳定实体 ID 和真实数据版本，不让宿主猜 ID 或拼 SQL。
 
 MCP `tools/list` 与 `notifications/tools/list_changed` 可更新工具定义，但各客户端的热刷新实现与故障恢复不同，不能据协议承诺所有旧会话立即同步。稳定入口读取目录不依赖客户端重新安装业务工具；应在实际客户端验证下一次发现能看到新获权能力，缓存未更新时提供明确的重新发现、重连或新会话指引。只有插件本身的 Skill、脚本、连接配置或接入协议变更才属于插件更新；不能把服务端能力变化、插件更新、开发 Skill 更新和子系统发布说成同一件事。
 

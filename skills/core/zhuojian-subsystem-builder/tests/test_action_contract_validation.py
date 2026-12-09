@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -19,8 +20,20 @@ def action(operation: str, *, schema: dict, confirmation: bool = False, result_s
         "aiEnabled": True,
         "requiresConfirmation": confirmation,
         "inputSchema": schema,
-        "resultSchema": result_schema or {"type": "object"},
+        "resultSchema": result_schema or {
+            "type": "object", "additionalProperties": False,
+            "properties": {"status": {"type": "string", "description": "业务结果"}},
+        },
     }
+
+
+def manifest_errors(candidate: dict) -> list[str]:
+    manifest = json.loads((ROOT / "tests/fixtures/workflow-guidance.manifest.json").read_text(encoding="utf-8"))
+    module = manifest["modules"][0]
+    key = "records.contract_test"
+    module["actions"].append({**candidate, "actionKey": key, "name": "契约测试操作"})
+    module["pages"][0]["actionKeys"].append(key)
+    return MODULE.validate_manifest_semantics(manifest, require_semantics=True)
 
 
 class ActionContractValidationTests(unittest.TestCase):
@@ -69,11 +82,55 @@ class ActionContractValidationTests(unittest.TestCase):
             "required": list(properties), "properties": properties,
         }
 
-    def test_ai_mutation_rejects_empty_schema(self) -> None:
-        with self.assertRaisesRegex(SystemExit, "真实业务字段"):
-            MODULE.validate_action_contract(
-                action("update", schema={"type": "object", "properties": {}}), "action"
-            )
+    def test_queries_without_pagination_pass(self) -> None:
+        for properties in ({}, {"recordId": {"type": "string", "description": "记录标识"}}):
+            with self.subTest(properties=properties):
+                candidate = action("query", schema={
+                    "type": "object", "additionalProperties": False, "properties": properties,
+                })
+                self.assertEqual(manifest_errors(candidate), [])
+                MODULE.validate_action_contract(candidate, "action")
+
+    def test_declared_query_limit_allows_500(self) -> None:
+        candidate = action("query", schema={
+            "type": "object", "additionalProperties": False,
+            "properties": {"limit": {"type": "integer", "maximum": 500}},
+        })
+        self.assertEqual(manifest_errors(candidate), [])
+        MODULE.validate_action_contract(candidate, "action")
+
+    def test_declared_query_limit_rejects_invalid_bounds(self) -> None:
+        for limit in (
+            {"type": "integer", "maximum": 501},
+            {"type": "integer", "maximum": True},
+            {"type": "integer", "maximum": "500"},
+            {"type": "integer"},
+            {"type": "string", "maximum": 500},
+        ):
+            with self.subTest(limit=limit):
+                candidate = action("query", schema={
+                    "type": "object", "additionalProperties": False, "properties": {"limit": limit},
+                })
+                self.assertRegex("\n".join(manifest_errors(candidate)), "limit .*maximum 不超过 500")
+                with self.assertRaisesRegex(SystemExit, "limit .*maximum 不超过 500"):
+                    MODULE.validate_action_contract(candidate, "action")
+
+    def test_mutations_with_no_or_optional_parameters_pass(self) -> None:
+        for operation, properties in (
+            ("create", {}),
+            ("update", {"enabled": {"type": "boolean", "description": "启用状态"}}),
+        ):
+            with self.subTest(operation=operation):
+                candidate = action(operation, schema={
+                    "type": "object", "additionalProperties": False, "properties": properties,
+                })
+                self.assertEqual(manifest_errors(candidate), [])
+                MODULE.validate_action_contract(candidate, "action")
+
+    def test_manifest_still_requires_nonempty_result_schema(self) -> None:
+        empty = {"type": "object", "additionalProperties": False, "properties": {}}
+        self.assertRegex("\n".join(manifest_errors(action("query", schema=empty, result_schema=empty))),
+                         "resultSchema 必须是非空封闭对象 Schema")
 
     def test_ai_mutation_rejects_open_schema(self) -> None:
         with self.assertRaisesRegex(SystemExit, "additionalProperties"):
@@ -172,9 +229,22 @@ class ActionContractValidationTests(unittest.TestCase):
             )
 
     def test_standard_export_dataset_passes(self) -> None:
-        MODULE.validate_action_contract(
-            action("export", schema=self.export_input(), result_schema=self.export_result()), "action",
-        )
+        candidate = action("export", schema=self.export_input(), result_schema=self.export_result())
+        self.assertEqual(manifest_errors(candidate), [])
+        MODULE.validate_action_contract(candidate, "action")
+
+    def test_export_requires_bounded_limit(self) -> None:
+        for limit in (None, {"type": "integer", "maximum": 501}):
+            with self.subTest(limit=limit):
+                schema = self.export_input()
+                if limit is None:
+                    del schema["properties"]["limit"]
+                else:
+                    schema["properties"]["limit"] = limit
+                candidate = action("export", schema=schema, result_schema=self.export_result())
+                self.assertRegex("\n".join(manifest_errors(candidate)), "limit.*maximum 不超过 500")
+                with self.assertRaisesRegex(SystemExit, "limit.*maximum 不超过 500"):
+                    MODULE.validate_action_contract(candidate, "action")
 
     def test_v24_maintenance_keeps_legacy_export_shape(self) -> None:
         MODULE.validate_action_contract(

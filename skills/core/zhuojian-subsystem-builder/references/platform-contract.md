@@ -98,7 +98,6 @@ ECS 管理员只需在 Runtime 初始化时建立通配域名、HTTPS `443` 和 
   "name": "识别查货报告意见",
   "description": "识别当前员工上传的查货报告，只返回可人工校正的草稿。",
   "operation": "query",
-  "aiEnabled": true,
   "requiresConfirmation": false,
   "inputSchema": {
     "type": "object",
@@ -124,7 +123,7 @@ ECS 管理员只需在 Runtime 初始化时建立通配域名、HTTPS `443` 和 
 }
 ```
 
-`platformAiCapability.type` 只允许 `vision.ocr`、`vision.compare`、`vision.classify`、`speech.transcribe`、`text.extract` 和 `business.predict`；`inputKinds` 只允许 `image/audio/text/json`。该 Action 必须是 `operation=query`、`aiEnabled=true`，并使用非空的封闭 `resultSchema`。它代表“生成草稿”，不是业务写操作，所以不能用 `create/update/approve` 伪装。
+`platformAiCapability.type` 只允许 `vision.ocr`、`vision.compare`、`vision.classify`、`speech.transcribe`、`text.extract` 和 `business.predict`；`inputKinds` 只允许 `image/audio/text/json`。该 Action 必须是 `operation=query`，并使用非空的封闭 `resultSchema`。它代表“生成草稿”，不是业务写操作，所以不能用 `create/update/approve` 伪装。
 
 子系统页面向 SaaS 父窗口发送 `zhuojian:ai-run`，只携带本次输入与 `application_slug/launch_nonce/module_key/page_key/action_key/request_id/capability`。SaaS 必须重新核对登录员工、`auth_epoch`、应用、页面、Action 和 Manifest 声明，并自行选择模型；子系统不得提交 provider、model、URL、密钥或额度参数。输入文件由 SaaS 暂存、校验和清理，不写入子系统的持久文件目录。
 
@@ -145,12 +144,12 @@ SaaS 只向当前已验证的 iframe 回放 `zhuojian:ai-accepted`、`zhuojian:a
 | 工具说明 | `description` 与可选 `aiTool` | 基础说明始终有效；支持流程知识的 SaaS 增量消费六项有界业务说明，旧平台忽略增强项仍兼容；不把它们当授权或审批策略 |
 | 模型可填写参数 | `inputSchema` | 仅业务参数；字段说明强烈推荐 |
 | 返回值说明 | `resultSchema` | 描述模块真实返回值；SaaS 在把结果交给模型或文件执行器前必须按此 Schema 校验 |
-| 权限与风险 | 页面 `actionKeys`、`aiEnabled`、`requiresConfirmation`、平台授权 | 不进入模型可改参数 |
+| 权限与风险 | 页面 `actionKeys`、`requiresConfirmation`、平台授权 | 不进入模型可改参数 |
 | HTTP 封装 | 平台登记目录 | URL、JWT、`requestId/moduleKey/pageKey/operation` 由平台填写 |
 
-`inputSchema` 描述 Action 请求体中的 `params`，不是整个 HTTP 请求。模型只生成业务参数；平台生成 `requestId`，从登记目录确定应用、模块、页面、Action 和操作类型。AI 可执行的 `create/update/delete/approve` 必须列出真实业务 `properties`、必填的目标或业务字段，并设置 `additionalProperties=false`，禁止使用空对象 Schema 让模型猜参数。`update/delete/approve` 所需 `expectedVersion` 必须来自最近一次获授权查询或 Bridge 页面上下文；没有可信版本时先查询或要求用户刷新，禁止让模型猜测版本号。
+`inputSchema` 描述 Action 请求体中的 `params`。模型只生成业务参数，平台生成 `requestId` 并从登记目录确定应用、模块、页面、Action 和操作类型。v2.5 的 `inputSchema` 使用封闭对象，`properties` 按实际业务参数声明。无参操作使用空 `properties`，全可选操作可以省略 `required`。`update/delete/approve` 所需 `expectedVersion` 必须来自最近一次获授权查询或 Bridge 页面上下文；没有可信版本时先查询或要求用户刷新，禁止让模型猜测版本号。
 
-本 Skill 对 v2.5 Action 的最小构建要求是“描述 + 真实接口能力”：每个 Action 提供非空 `description`，以及 `actionKey/operation/inputSchema/resultSchema/aiEnabled/requiresConfirmation`；其中 `inputSchema` 是根类型为 `object` 的 JSON Schema，`resultSchema` 是 JSON Schema 对象。查询应支持必要筛选和 `limit`，默认只返回足够完成任务的数据，每条可修改记录返回 `dataVersion`。删除和审批必须确认，确认内容必须显示具体目标与参数，不能让用户确认一个空目标。这样平台不需要管理员逐条写说明，就能把已授权 Action 生成可靠的基础 AI 工具。
+每个 v2.5 Action 提供非空 `description` 和 `actionKey/operation/inputSchema/resultSchema/requiresConfirmation`，`resultSchema` 声明非空的封闭业务结果。配置查询和详情查询可以省略 `limit`。查询声明 `limit` 时，类型为 `integer`，`maximum` 为不超过 500 的整数。默认只返回足够完成任务的数据，每条可修改记录返回 `dataVersion`。删除和审批必须确认，确认内容显示实际业务目标和相关参数。
 
 所有 Action 的返回值都不得包含服务器文件路径、数据库路径、连接串或备份位置；这些内部信息既不能写入 `resultSchema`，也不能通过嵌套字段送入 SaaS 或模型。
 
@@ -167,7 +166,7 @@ rowCount     # 当前权限与筛选条件下的总记录数
 nextCursor   # 下一页不透明游标；末页为 null
 ```
 
-首次调用由模型填写业务筛选条件，`limit` 由平台和子系统共同限制；后续调用只携带原筛选、`snapshotId` 和 `nextCursor`。游标必须短时有效，并绑定组织、员工、应用、Action、权限范围及快照，不能把页码、SQL、文件路径或权限范围明文交给模型。浏览器链路由 SaaS 可信执行器连续读取分页并生成 Excel、Word、PPT、PDF 或文本产物；已获准的外部宿主链路按外部接入参考在自身环境处理并交回平台，模型不得复述或拼接大批量行。权限中途被撤回、Schema 不匹配、游标失效或快照变化时不得继续取得数据或提交半成品，已合法下载的本机字节不宣称能被远程撤回。
+首次调用由模型填写业务筛选条件。导出必须声明整数 `limit`，`maximum` 不超过 500，由平台和子系统共同限制；后续调用只携带原筛选、`snapshotId` 和 `nextCursor`。游标必须短时有效，并绑定组织、员工、应用、Action、权限范围及快照，不能把页码、SQL、文件路径或权限范围明文交给模型。浏览器链路由 SaaS 可信执行器连续读取分页并生成 Excel、Word、PPT、PDF 或文本产物；已获准的外部宿主链路按外部接入参考在自身环境处理并交回平台，模型不得复述或拼接大批量行。权限中途被撤回、Schema 不匹配、游标失效或快照变化时不得继续取得数据或提交半成品，已合法下载的本机字节不宣称能被远程撤回。
 
 `artifact` 只能由 SaaS 工作空间文件服务成功提交后产生，必须带稳定 `fileId/versionId/workspaceId/canonicalPath`、文件大小、SHA-256 及应用/模块/页面/Action/请求/快照来源。模型正文、Action 文本和服务器路径都不能推断成文件。用户要求生成或导出文件时，没有成功文件工具结果和有效文件身份就必须明确失败，不能用 Markdown 表格冒充交付。
 
@@ -276,7 +275,6 @@ saas_artifact_e2e_pass      # 真实员工从业务助手拿到可预览、可�
       "name": "查询评审",
       "description": "查询当前用户权限范围内的样品评审记录，返回匹配条件的评审摘要和版本号。",
       "operation": "query",
-      "aiEnabled": true,
       "requiresConfirmation": false,
       "aiTool": {
         "whenToUse": "用户需要查看、筛选或核对样品评审记录时使用。",
@@ -469,9 +467,9 @@ Action JWT 使用该系统专属 `zjac_` 密钥和 `typ=zhuojian-action`，至�
 - `supportedIntents` 是可回答问题的业务描述，不是关键词表，子系统不得据此自行选择模型或工具。
 - `relatedPages` 必须指向同一 Manifest 内真实页面并说明业务关系；它只允许 SaaS 产生导航或候选只读查询，不自动扩权。
 - `defaultQueryActionKey` 必须是本页 `actionKeys` 中唯一优先的 query Action，避免模型在多个含义相近工具之间猜测。
-- `interactionAnchors` 是页面内可公开给 SaaS 的稳定语义位置，不是 CSS 选择器。每项必须含稳定 `anchorKey`、可读名称、用途说明及非空 `actionKeys`；本页每个 `aiEnabled` Action 必须且只能映射一次，不能跨页借用锚点。
+- `interactionAnchors` 是页面内可公开给 SaaS 的稳定语义位置，不是 CSS 选择器。每项必须含稳定 `anchorKey`、可读名称、用途说明及非空 `actionKeys`；只核对引用的 Action 登记在当前页，同一 Action 至多映射一次。未映射的操作仍按本人授权执行。
 - `defaultInteractionAnchorKey` 必须指向本页已登记锚点，用于页面导航或无法确定更细目标时的安全回退。业务 DOM 用同名 `data-zhuojian-anchor` 标记真实区域；完整协议和验收见 [业务助手语义锚点 Bridge](assistant-presence-bridge.md)。
-- 可选 `workflowGuides` 提供真实业务目标、步骤、前提、完成证据与异常；可选 `proactiveCheck` 绑定员工明确开启后的当前可见页只读检查；独立的可选 `globalCheck` 绑定登录 SaaS 外壳中、不依赖页面对象的跨页只读检查。形状、参考 Schema、鉴权和兼容规则见 [业务流程知识、当前页与跨页检查](assistant-workflow-guidance.md)。旧 2.4/2.5 不强制新增或迁移；三者都不是执行 DSL、当前事实、授权或后台 Run。仅合法声明的检查 Action 使用固定 `params.context` 而不要求普通查询顶层 limit：`proactiveCheck` 使用获校验当前页上下文，`globalCheck` 固定传空对象 `{}`；结果都必须是有界 `result.assistantCheck` v1。
+- 可选 `workflowGuides` 提供真实业务目标、步骤、前提、完成证据与异常；可选 `proactiveCheck` 绑定员工明确开启后的当前可见页只读检查；独立的可选 `globalCheck` 绑定登录 SaaS 外壳中、不依赖页面对象的跨页只读检查。形状、参考 Schema、鉴权和兼容规则见 [业务流程知识、当前页与跨页检查](assistant-workflow-guidance.md)。旧 2.4/2.5 不强制新增或迁移；三者都不是执行 DSL、当前事实、授权或后台 Run。检查 Action 使用固定 `params.context`。`proactiveCheck` 使用经校验的当前页上下文，`globalCheck` 固定传空对象 `{}`。两类检查都返回有界 `result.assistantCheck` v1。
 
 SaaS 每轮根据当前登录用户、`auth_epoch`、应用、页面、Bridge 上下文、实时授权 Action 和目标工作空间生成可信上下文，交给同一主脑理解自然表达。既有 `BusinessTurnEnvelope/BusinessTurnIntent` 仅辅助检索与展示，不是执行门禁；分类失败不能阻止主脑查询补齐信息。模型可选择获授权目录返回的资源标识，不能伪造组织、用户或权限；服务端再次校验归属、页面要求及文件访问范围。以下意图字段是既有辅助结构，不要求用户表达或每轮执行先通过它：
 
@@ -566,7 +564,7 @@ iframe 完成 SSO 会话恢复后，先发送一次绑定 `application_slug + la
 }
 ```
 
-平台提供给 AI 的工具集合必须是：用户有效授权 ∩ 企业/应用 ∩ `moduleKey` ∩ `pageKey` ∩ 页面 `actionKeys` ∩ Manifest `aiEnabled` ∩ 管理员启用 Action。Bridge 不包含 Token、Cookie、密码、内部路径或整表数据。
+旧 Manifest 的 `aiEnabled` 可省略，也兼容 true 和 false。应用、页面和 Action 的旧 AI 标记属于历史兼容元数据。平台提供给 AI 的工具集合必须是：用户有效授权 ∩ 企业/应用 ∩ `moduleKey` ∩ `pageKey` ∩ 页面 `actionKeys` ∩ 当前生效 Manifest ∩ 已启用应用和 Action。Bridge 不包含 Token、Cookie、密码、内部路径或整表数据。
 
 业务助手只有在可信 `tool_result` 证明 `create/update/delete/approve` 已真实完成后，才向当前 iframe 发送局部刷新；普通问答、查询和文件导出不刷新。请求和结果都绑定应用、模块、页面、本次启动 nonce 和请求号：
 

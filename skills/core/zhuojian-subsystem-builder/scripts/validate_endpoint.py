@@ -13,7 +13,7 @@ from urllib.parse import urlencode, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from contract_versions import require_supported_contract_revision
-from manifest_semantics import checkbox_permission_report, validate_manifest_semantics
+from manifest_semantics import action_limit_error, checkbox_permission_report, validate_manifest_semantics
 from publish_subsystem import load_app_environment
 
 
@@ -121,11 +121,6 @@ def validate_export_schema(action: dict, label: str) -> None:
     input_properties = input_schema.get("properties") or {}
     if input_schema.get("type") != "object" or input_schema.get("additionalProperties") is not False:
         raise SystemExit(f"{label}.inputSchema 必须是封闭对象。")
-    limit_schema = input_properties.get("limit")
-    if not isinstance(limit_schema, dict) or limit_schema.get("type") != "integer":
-        raise SystemExit(f"{label}.inputSchema 必须声明整数 limit。")
-    if not isinstance(limit_schema.get("maximum"), int) or limit_schema["maximum"] > 1000:
-        raise SystemExit(f"{label}.inputSchema.limit.maximum 必须是不超过 1000 的整数。")
     for key in ("snapshotId", "nextCursor"):
         schema = input_properties.get(key)
         if not isinstance(schema, dict) or schema.get("type") != "string":
@@ -213,7 +208,7 @@ def validate_action_contract(
     if isinstance(ai_tool, dict):
         if "whenToUse" in ai_tool:
             check_optional_text(ai_tool["whenToUse"], f"{label}.aiTool.whenToUse")
-        elif action.get("aiEnabled"):
+        else:
             warn(f"{label}.aiTool.whenToUse 是推荐增强项。")
         for field in ("whenNotToUse", "sideEffects"):
             if field in ai_tool:
@@ -245,38 +240,28 @@ def validate_action_contract(
                 )
         if action.get("requiresConfirmation") and "confirmationPrompt" not in ai_tool:
             warn(f"{label} 需要确认，建议补充 aiTool.confirmationPrompt。")
-    elif action.get("aiEnabled"):
+    else:
         warn(f"{label}.aiTool 未提供；平台将使用 description 生成基础工具，不阻断登记。")
 
     input_schema = action["inputSchema"]
     validate_schema(input_schema, f"{label}.inputSchema", require_object_root=True)
     result_schema = action["resultSchema"]
     validate_schema(result_schema, f"{label}.resultSchema", require_object_root=False)
-    if contract_revision == "2.5":
-        reject_server_path_fields(result_schema, f"{label}.resultSchema")
+    if contract_revision != "2.5":
+        return
 
+    reject_server_path_fields(result_schema, f"{label}.resultSchema")
     operation = action.get("operation")
-    if contract_revision == "2.5" and operation == "export":
+    if limit_error := action_limit_error(operation, input_schema):
+        raise SystemExit(f"{label}.inputSchema {limit_error}。")
+    if operation == "export":
         validate_export_schema(action, label)
     if (
-        contract_revision == "2.5"
-        and action.get("aiEnabled")
-        and operation in {"create", "update", "delete", "approve"}
+        operation in {"create", "update", "delete", "approve"}
+        and input_schema.get("additionalProperties") is not False
     ):
-        properties = input_schema.get("properties")
-        required = input_schema.get("required")
-        if not isinstance(properties, dict) or not properties:
-            raise SystemExit(f"{label}.inputSchema 必须声明真实业务字段，不能让 AI 猜参数。")
-        if not isinstance(required, list) or not required:
-            raise SystemExit(f"{label}.inputSchema.required 必须声明目标或必填业务字段。")
-        if input_schema.get("additionalProperties") is not False:
-            raise SystemExit(f"{label}.inputSchema.additionalProperties 必须为 false。")
-    if (
-        contract_revision == "2.5"
-        and action.get("aiEnabled")
-        and operation in {"delete", "approve"}
-        and not action.get("requiresConfirmation")
-    ):
+        raise SystemExit(f"{label}.inputSchema.additionalProperties 必须为 false。")
+    if operation in {"delete", "approve"} and action.get("requiresConfirmation") is not True:
         raise SystemExit(f"{label} 的删除或审批操作必须 requiresConfirmation=true。")
 
 
@@ -448,7 +433,7 @@ def main() -> int:
         for action_index, action in enumerate(actions):
             action_label = f"{label}.actions[{action_index}]"
             required = (
-                "actionKey", "name", "description", "operation", "aiEnabled", "requiresConfirmation",
+                "actionKey", "name", "description", "operation", "requiresConfirmation",
                 "inputSchema", "resultSchema",
             )
             if not isinstance(action, dict) or any(key not in action for key in required):
@@ -459,7 +444,7 @@ def main() -> int:
             action_keys.add(key)
             if action["operation"] not in {"query", "create", "update", "delete", "export", "approve"}:
                 raise SystemExit(f"{action_label}.operation 不受支持。")
-            if not isinstance(action["aiEnabled"], bool) or not isinstance(action["requiresConfirmation"], bool):
+            if not isinstance(action.get("aiEnabled", True), bool) or not isinstance(action["requiresConfirmation"], bool):
                 raise SystemExit(f"{action_label} 的 AI/确认标记必须是布尔值。")
             if not isinstance(action["inputSchema"], dict) or not isinstance(action["resultSchema"], dict):
                 raise SystemExit(f"{action_label} 的输入输出 Schema 必须是对象。")
