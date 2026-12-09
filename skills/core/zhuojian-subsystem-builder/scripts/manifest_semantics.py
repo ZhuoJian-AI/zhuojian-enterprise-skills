@@ -98,8 +98,24 @@ def _closed_object_schema(value: object) -> bool:
         and value.get("type") == "object"
         and value.get("additionalProperties") is False
         and isinstance(value.get("properties"), dict)
-        and bool(value["properties"])
     )
+
+
+def action_limit_error(operation: object, input_schema: object) -> str | None:
+    if operation not in ("query", "export"):
+        return None
+    properties = input_schema.get("properties") if isinstance(input_schema, dict) else None
+    if not isinstance(properties, dict) or "limit" not in properties:
+        return "导出必须声明整数 limit，maximum 不超过 500" if operation == "export" else None
+    limit = properties["limit"]
+    if (
+        not isinstance(limit, dict)
+        or limit.get("type") != "integer"
+        or type(limit.get("maximum")) is not int
+        or limit["maximum"] > 500
+    ):
+        return "limit 必须为 integer，且 maximum 不超过 500"
+    return None
 
 
 def validate_permission_policy(policy: object, operation: object) -> list[str]:
@@ -414,7 +430,6 @@ def validate_manifest_semantics(manifest: object, *, require_semantics: bool) ->
             for action in module.get("actions") or []
             if isinstance(action, dict)
         }
-        special_check_action_keys: set[str] = set()
         if require_semantics:
             action_meanings: dict[tuple[str, str], str] = {}
             for action_key, action in actions.items():
@@ -460,8 +475,6 @@ def validate_manifest_semantics(manifest: object, *, require_semantics: bool) ->
                     semantics["proactiveCheck"], page.get("actionKeys") or [], actions,
                 )
                 failures.extend(f"{label} {error}" for error in check_errors)
-                if not check_errors:
-                    special_check_action_keys.add(semantics["proactiveCheck"]["actionKey"])
             if "globalCheck" in semantics:
                 check_errors = validate_global_check(
                     semantics["globalCheck"], page.get("actionKeys") or [], actions,
@@ -473,7 +486,6 @@ def validate_manifest_semantics(manifest: object, *, require_semantics: bool) ->
                         failures.append(f"{label} globalCheck actionKey 在同一应用内只能声明一次")
                     else:
                         global_check_action_keys.add(check_key)
-                        special_check_action_keys.add(check_key)
             purpose = semantics.get("purpose")
             if not isinstance(purpose, str) or not purpose.strip():
                 failures.append(f"{label} aiSemantics.purpose 不能为空")
@@ -651,7 +663,7 @@ def validate_manifest_semantics(manifest: object, *, require_semantics: bool) ->
                             f"Action {action_key} 的平台 AI 能力必须是 query"
                         )
             # v2.4 remains a maintained compatibility contract.  The closed
-            # schemas, bounded queries and dataset export shape are new v2.5
+            # schemas, pagination bounds and dataset export shape are v2.5
             # requirements and must not silently turn a Skill update into a
             # contract migration for an existing v2.4 subsystem.
             if not require_semantics:
@@ -659,24 +671,12 @@ def validate_manifest_semantics(manifest: object, *, require_semantics: bool) ->
             input_schema = action.get("inputSchema")
             result_schema = action.get("resultSchema")
             if not _closed_object_schema(input_schema):
-                failures.append(f"Action {action_key} inputSchema 必须是非空封闭对象 Schema")
-            if not _closed_object_schema(result_schema):
+                failures.append(f"Action {action_key} inputSchema 必须是封闭对象 Schema")
+            if not _closed_object_schema(result_schema) or not result_schema["properties"]:
                 failures.append(f"Action {action_key} resultSchema 必须是非空封闭对象 Schema")
             operation = action.get("operation")
-            if (
-                operation in {"query", "export"}
-                and platform_ai is None
-                and action_key not in special_check_action_keys
-                and isinstance(input_schema, dict)
-            ):
-                limit = (input_schema.get("properties") or {}).get("limit")
-                if (
-                    not isinstance(limit, dict)
-                    or limit.get("type") != "integer"
-                    or not isinstance(limit.get("maximum"), int)
-                    or limit["maximum"] > 500
-                ):
-                    failures.append(f"Action {action_key} 必须提供 maximum 不超过 500 的 limit")
+            if limit_error := action_limit_error(operation, input_schema):
+                failures.append(f"Action {action_key} {limit_error}")
             if operation == "export" and isinstance(result_schema, dict):
                 properties = result_schema.get("properties") or {}
                 required = set(result_schema.get("required") or [])

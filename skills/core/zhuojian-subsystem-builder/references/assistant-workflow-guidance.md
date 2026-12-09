@@ -48,7 +48,7 @@ guide/step 稳定键只允许小写字母、数字、点、下划线和短横线
 
 `inputSchema` 根必须为封闭对象，只声明必填 `context`，即 `required:["context"]`、`properties:{"context":{"type":"object",...}}`。SaaS 固定传入 `params={"context":<经校验的当前业务上下文>}`；上下文只含现有 `route/entity_type/entity_id/filters/selection/data_version`，缺失不补造。身份、数据范围和授权来自签名身份，不来自这些参数；业务服务按当前用户重新过滤。上下文是定位线索，不是已经验证的业务事实。
 
-这个已合法登记的专用检查不需要额外顶层 `limit`，结果本身受三条建议上限约束。其他普通 v2.5 查询仍须提供 `limit` 上限 ≤500；不得借本声明放开一般查询。子系统内部扫描、返回大小、超时和资源消耗仍须有界。
+这个检查只接收 `context`，结果最多包含三条建议。普通 v2.5 查询可按业务需要声明整数 `limit`，声明时 `maximum` 不超过 500。导出必须声明同样上限的整数 `limit`。子系统继续控制实际扫描范围、返回大小和资源消耗。
 
 真实成功结果放在 Action `result.assistantCheck`：
 
