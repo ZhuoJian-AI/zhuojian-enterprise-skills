@@ -17,7 +17,6 @@ import time
 from collections.abc import Callable
 from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta, timezone
-from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -216,20 +215,27 @@ class ServerSideSessionMiddleware:
         return session_id if hmac.compare_digest(signature, expected) else None
 
     def _cookie_ids(self, scope) -> list[str]:
-        raw_cookie = b"; ".join(
-            value for name, value in scope.get("headers") or [] if name == b"cookie"
-        )
-        cookie = SimpleCookie()
-        try:
-            cookie.load(raw_cookie.decode("latin-1"))
-        except CookieError:
-            return []
+        parsed: dict[str, list[str]] = {}
+        for name, value in scope.get("headers") or []:
+            if name.lower() != b"cookie":
+                continue
+            for part in value.decode("latin-1").split(";"):
+                chunk = part.strip()
+                if not chunk or "=" not in chunk:
+                    continue
+                key, raw_val = chunk.split("=", 1)
+                key = key.strip()
+                raw_val = raw_val.strip()
+                if len(raw_val) >= 2 and raw_val[0] == '"' and raw_val[-1] == '"':
+                    raw_val = raw_val[1:-1]
+                if key and raw_val:
+                    parsed.setdefault(key, []).append(raw_val)
         candidates = []
-        for name in (self.same_site_cookie_name, self.cookie_name):
-            morsel = cookie.get(name)
-            session_id = self._verified_id(morsel.value if morsel else None)
-            if session_id and session_id not in candidates:
-                candidates.append(session_id)
+        for cookie_name in (self.same_site_cookie_name, self.cookie_name):
+            for raw_val in parsed.get(cookie_name, []):
+                session_id = self._verified_id(raw_val)
+                if session_id and session_id not in candidates:
+                    candidates.append(session_id)
         return candidates
 
     def _cookie_headers(self, session_id: str) -> list[tuple[bytes, bytes]]:

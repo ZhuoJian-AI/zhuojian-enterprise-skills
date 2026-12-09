@@ -134,6 +134,20 @@ class SessionCookieCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                    (b"cookie", b"other=value")]
         self.assertEqual((await self.request("/page", headers))["status"], 200)
 
+    async def test_non_ascii_or_malformed_sibling_cookie_does_not_drop_session(self):
+        sid = "N" * 43
+        self.sessions[sid] = dict(sub="synthetic-user")
+        signed = self.middleware._signed_value(sid).encode("ascii")
+        cases = [
+            "foo=中文; zjsid=".encode("utf-8") + signed,
+            b"bad[key]=1; zjsid_same_site=" + signed,
+            b'a=b; c="unclosed; zjsid=' + signed,
+        ]
+        for raw_cookie in cases:
+            with self.subTest(raw_cookie=raw_cookie):
+                response = await self.request("/page", [(b"cookie", raw_cookie)])
+                self.assertEqual(response["status"], 200)
+
 
 if __name__ == "__main__":
     unittest.main()
